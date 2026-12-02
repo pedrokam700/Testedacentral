@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "116",
+  "name": "Central de Trabalho · API",
+  "version": "0.1.0",
+  "description": "Consultas ao MES na rede da fábrica com a sessão do navegador.",
+  "background": {
+    "service_worker": "worker.mjs",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Abrir Central de Trabalho · API"
+  },
+  "permissions": [
+    "storage",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ]
+}

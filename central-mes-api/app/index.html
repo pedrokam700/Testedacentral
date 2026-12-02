@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Central de Trabalho · API</title>
+  <link rel="stylesheet" href="central.css">
+  <script type="module" src="central.mjs"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="#monitor"><span aria-hidden="true">C</span> Central de Trabalho</a>
+    <button type="button" class="secondary" id="open-mes">Abrir A-MES</button>
+  </header>
+  <div class="shell">
+    <nav aria-label="Módulos da Central">
+      <a href="#monitor">Monitoramento</a>
+      <a href="#serial">Consulta por SN</a>
+      <a href="#material">Rastreabilidade</a>
+    </nav>
+    <main>
+      <p role="status" id="connection"></p>
+      <details class="panel" id="setup">
+        <summary>Conexão com o A-MES</summary>
+        <p>Selecione o catálogo privado das APIs para conectar este navegador uma vez.</p>
+        <label>Catálogo do MES <input id="catalog" type="file" accept=".json,application/json"></label>
+        <button id="connect" type="button" disabled>Conectar</button>
+        <p id="setup-status" role="status"></p>
+      </details>
+      <section id="monitor" aria-labelledby="monitor-title">
+        <h1 id="monitor-title">Monitoramento</h1>
+        <form id="production" class="panel">
+          <div class="filters">
+            <label>Linha<select name="line"></select></label>
+            <label>Início<input type="datetime-local" name="start" step="3600" required></label>
+            <label>Fim<input type="datetime-local" name="end" step="3600" required></label>
+            <button type="submit" name="apply">Consultar</button>
+          </div>
+          <div class="period-actions"><button type="button" class="secondary" id="today">Hoje</button>
+            <button type="button" class="secondary" id="previous">Dia anterior</button>
+            <span>Horário de São Paulo</span></div>
+        </form>
+        <article class="panel"><h2>Resumo de produção e FPY <span>3028</span></h2>
+          <p role="status" id="production-status"></p><div id="production-result"></div>
+        </article>
+      </section>
+      <section id="serial" aria-labelledby="serial-title" hidden>
+        <h1 id="serial-title">Consulta por SN</h1>
+        <form class="panel" id="serial-form"><div class="filters">
+          <label>Número de série do celular<input name="sn" required maxlength="160" autocomplete="off"></label>
+          <label>Turno de debug<select name="shift"><option value="">Selecione um turno</option></select></label>
+          <button type="submit">Consultar SN</button>
+        </div><p role="status" id="shifts-status"></p></form>
+        <article class="panel"><h2>Histórico de processo <span>3022</span></h2><p role="status" id="process-status"></p><div id="process-result"></div></article>
+        <article class="panel"><h2>Falhas de debug <span>2114</span></h2><p role="status" id="debug-status"></p><div id="debug-result"></div></article>
+        <article class="panel"><h2>Materiais vinculados <span>3074</span></h2><p role="status" id="phone-materials-status"></p><div id="phone-materials-result"></div></article>
+      </section>
+      <section id="material" aria-labelledby="material-title" hidden>
+        <h1 id="material-title">Rastreabilidade</h1>
+        <form class="panel" id="material-form"><div class="filters">
+          <label>Número de série do material<input name="sn" required maxlength="160" autocomplete="off"></label>
+          <label>Código do material<input name="code" required maxlength="160" autocomplete="off"></label>
+          <button type="submit">Consultar vínculos</button>
+        </div></form>
+        <article class="panel"><h2>Histórico do material <span>3074</span></h2><p role="status" id="material-status"></p><div id="material-result"></div></article>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
