@@ -4,7 +4,7 @@ Versão alternativa da Central para consultar o A-MES pela sessão do navegador 
 
 ## Instalação no posto
 
-1. Baixe `Central-MES-API.zip` nos **Releases** deste repositório e extraia em uma pasta fixa.
+1. Baixe o [pacote Central-MES-API.zip](./Central-MES-API.zip) pelo botão **Download raw file** e extraia em uma pasta fixa.
 2. Abra `edge://extensions` ou `chrome://extensions`. Ative **Modo de desenvolvedor**, use **Carregar sem compactação** e selecione a pasta extraída que contém `manifest.json`. A instalação precisa ser permitida pela política do navegador.
 3. No menu **Extensões**, abra **Central de Trabalho · API**. Em **Conexão com o A-MES**, selecione o arquivo `api-catalog.json` do repositório privado compartilhado com a equipe e clique em **Conectar**. Autorize o acesso ao endereço exibido.
 4. Use **Abrir A-MES** e entre com sua conta na mesma janela. Se o MES já estava aberto quando autorizou a conexão, recarregue a aba uma vez. Retorne à Central API pelo menu **Extensões** ou pela aba já aberta.
