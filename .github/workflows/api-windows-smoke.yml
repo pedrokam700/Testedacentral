@@ -7,11 +7,43 @@ on:
 permissions:
   contents: read
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c2ebb4755ffb309cf12799f5be30154ff87afab
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Construir pacote do commit publicado
+        shell: bash
+        run: |
+          set -euo pipefail
+          node migracao-api/build.mjs
+          curl -fLsS --retry 2 -o "$RUNNER_TEMP/node-win.zip" https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip
+          unzip -q "$RUNNER_TEMP/node-win.zip" -d "$RUNNER_TEMP/node-win"
+          mkdir -p pacotes
+          node migracao-api/package-windows.mjs "$RUNNER_TEMP/node-win/node-v24.23.0-win-x64" "$PWD/pacotes/Central-API-Windows-x64.zip"
+          cd pacotes
+          sha256sum Central-API-Windows-x64.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Central-API-Windows-x64
+          path: pacotes/
+          if-no-files-found: error
+          compression-level: 0
   portable:
+    needs: build
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Central-API-Windows-x64
+          path: pacotes
       - name: Verificar pacote e iniciar runtime sem Python
         shell: pwsh
         run: |
@@ -77,3 +109,74 @@ jobs:
             }
             Write-Host "Pacote Windows aprovado no runner, fonte $($ready.apiRevision)"
           } finally { Stop-Process -Id $service.Id -ErrorAction SilentlyContinue }
+      - name: Atualizar pacote anterior e proteger processos alheios
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'Central API verification'
+          $runtime = Join-Path $root 'runtime/node.exe'
+          $old = Join-Path $env:RUNNER_TEMP 'Central API anterior'
+          $zip = Join-Path $env:RUNNER_TEMP 'central-anterior.zip'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'API test profile'
+          $config = Join-Path $env:LOCALAPPDATA 'Central-Trabalho-API/firebase.local.json'
+          $http = 'http://127.0.0.1:8876'
+          function Wait-Api {
+            param([string] $Path)
+            for ($i=0; $i -lt 25; $i++) {
+              try { return Invoke-RestMethod "$http$Path" -TimeoutSec 2 }
+              catch { Start-Sleep -Milliseconds 350 }
+            }
+            throw "Porta indisponível para $Path"
+          }
+          Invoke-WebRequest 'https://raw.githubusercontent.com/pedrokam700/Testedacentral/8714d55fb7fb96a7ec114ef4861b43e0dfd41bf0/pacotes/Central-API-Windows-x64.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash.ToLower() -ne 'e5dea8b8e240ddc5709c6e41c6c0f7ebabceffe01fc7dfef9f14782f2101f8d7') {
+            throw 'Pacote anterior diverge do original aprovado'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $old
+          $legacy = Start-Process -FilePath (Join-Path $old 'runtime/node.exe') -ArgumentList 'serve.mjs' -WorkingDirectory $old -PassThru
+          $updater = $null
+          $owner = $null
+          try {
+            $initial = Wait-Api '/api-build.json'
+            if ($initial.apiRevision -notlike 'b7fc05e*') { throw 'Serviço anterior incorreto' }
+            $oldHash = (Get-FileHash $config).Hash
+            & $runtime (Join-Path $root 'serve.mjs') --setup *> "$env:RUNNER_TEMP/serve-reuse.txt"
+            if ($LASTEXITCODE -eq 0 -or (Wait-Api '/api-build.json').apiRevision -ne $initial.apiRevision) {
+              throw 'Comando novo reutilizou ou parou o serviço anterior'
+            }
+            $answer = Join-Path $env:RUNNER_TEMP 'confirmar-atualizacao.txt'
+            Set-Content -LiteralPath $answer -Value 'ATUALIZAR' -Encoding ascii
+            $log = Join-Path $env:RUNNER_TEMP 'central-update.txt'
+            $err = Join-Path $env:RUNNER_TEMP 'central-update-errors.txt'
+            $updater = Start-Process -FilePath $runtime -ArgumentList 'update-runtime.mjs --service-only' -WorkingDirectory $root -RedirectStandardInput $answer -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+            for ($i=0; $i -lt 48; $i++) {
+              $updater.Refresh()
+              if ($updater.HasExited) { throw ((Get-Content $log,$err) -join ' ') }
+              try {
+                $now = Invoke-RestMethod "$http/central-api-runtime.json" -TimeoutSec 2
+                if ($now.revision -and $now.revision -ne $initial.apiRevision) { break }
+              } catch {}
+              Start-Sleep -Milliseconds 450
+            }
+            $owner = Wait-Api '/central-api-runtime.json'
+            $expected = (Get-Content -Raw (Join-Path $root 'MANIFEST.json') | ConvertFrom-Json).build.apiRevision
+            if ($owner.revision -ne $expected) { throw "Atualização não concluiu. $((Get-Content $log,$err) -join ' ')" }
+            $legacy.Refresh()
+            if (!$legacy.HasExited -or (Get-FileHash $config).Hash -ne $oldHash) { throw 'Serviço anterior ou configuração incorreta' }
+            $ext = Get-Content -Raw (Join-Path $old 'dist/conector-api/manifest.json') | ConvertFrom-Json
+            if ($ext.version -ne '0.4.0') { throw 'Conector não foi promovido no diretório existente' }
+          } finally {
+            if ($owner?.pid) { Stop-Process -Id $owner.pid -ErrorAction SilentlyContinue }
+            if ($updater) { Stop-Process -Id $updater.Id -ErrorAction SilentlyContinue }
+            Stop-Process -Id $legacy.Id -ErrorAction SilentlyContinue
+          }
+          $foreignFile = Join-Path $root 'unrelated-fixture.mjs'
+          Set-Content -LiteralPath $foreignFile -Encoding ascii -Value "import {createServer} from 'node:http';createServer((q,s)=>s.end('fixture')).listen(8876,'127.0.0.1')"
+          $foreign = Start-Process -FilePath $runtime -ArgumentList 'unrelated-fixture.mjs' -WorkingDirectory $root -PassThru
+          try {
+            if ((Wait-Api '/').Trim() -ne 'fixture') { throw 'Processo de teste indisponível' }
+            & $runtime (Join-Path $root 'update-runtime.mjs') --service-only *> "$env:RUNNER_TEMP/central-foreign.txt"
+            if ($LASTEXITCODE -eq 0 -or (Wait-Api '/').Trim() -ne 'fixture') {
+              throw 'Processo desconhecido indevidamente encerrado ou reutilizado'
+            }
+          } finally { Stop-Process -Id $foreign.Id -ErrorAction SilentlyContinue }
