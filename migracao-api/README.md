@@ -1,0 +1,20 @@
+# Central de Trabalho API · migração integral
+
+A edição API aplica uma sobreposição pequena sobre o código completo da Central. A prova de conceito 0.1.0 em `central-mes-api/` fornece o cliente HTTP e continua como registro do experimento.
+
+- [Decisão arquitetural A](ADR-001.md)
+- [Handoff e verificação de paridade](HANDOFF.md)
+
+## Ambiente de laboratório
+
+Com Git, tar e Node.js 24, execute `node build.mjs` e, depois, `node serve.mjs` nesta pasta. A compilação usa o SHA fixado em `BASE.json`. É possível passar o caminho de um clone que já contém esse SHA como primeiro argumento do build. Abra `http://127.0.0.1:8876/Central-de-Controle-/`.
+
+A autenticação exige um projeto Firebase de teste com Email/Senha, regras e usuários de laboratório compatíveis com a Central. Crie `firebase.local.json` nesta pasta com a configuração web do projeto de teste em `firebase` e o e-mail administrativo de teste em `adminEmail`. O app rejeita o projeto e a chave web da edição operacional. Use contas de teste. O Console A-MES usa um transporte local sem publicação.
+
+A verificação parcial da 3028 usa a pasta `dist/conector-api` como extensão de desenvolvimento em perfil separado. No menu da extensão, importe o catálogo da revisão `f846e63482fff8ccbfb7c90dbe44074de56ab125` que a equipe compartilhou em privado. A extensão pede acesso somente ao endereço indicado pelo catálogo conferido. Após autorização, recarregue a aba autenticada do MES. Na mesma janela, use **Console MES → Monitoramento → Verificar API 3028**. Use somente em ambiente de ensaio ou quando o piloto de leitura no MES estiver autorizado.
+
+## Testes
+
+- `node --test test/*.test.mjs` verifica as quatro grades e a comparação de populações.
+- Com Playwright instalado e o servidor em execução, `node test/native-console.browser.mjs` verifica as nove telas, o armazenamento persistente e a verificação 3028 simulada. O teste usa uma sessão sintética e inicia sem configuração Firebase.
+- `node compare.mjs python.local.json api.local.json mes.local.json` compara exportações normalizadas para o mesmo escopo. Cada arquivo deve conter `source`, `scope` com `line`, `start`, `end` e `observation`, e `records` com as seções comparáveis. Use a mesma observação somente após comprovação de que as leituras referem-se à mesma geração. A saída contém contagens, sem valores dos registros.

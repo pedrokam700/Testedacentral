@@ -1,0 +1,73 @@
+// Port of the four-grid acceptance boundary in comment_provenance_3028.py.
+// Network adapters must supply the response paired with its exact request.
+const kinds=['summary','classification','grouped','detail'];
+const mutableGroupFields=new Set(['repairComment','repair_comment','Repair Comment']);
+const normalize=value=>String(value ?? '').trim();
+const integer=value=>/^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value));
+
+function stable(value) {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value==='object') return Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])]));
+  return value;
+}
+
+const population=(rows,omit=new Set())=>JSON.stringify(rows.map(row=>
+  JSON.stringify(stable(Object.fromEntries(Object.entries(row).filter(([key])=>!omit.has(key)))))).sort());
+
+function checkedGrid(name, source, scope) {
+  if (!source || !Array.isArray(source.first) || !source.first.length || !Array.isArray(source.recheck) ||
+      source.first.length!==source.recheck.length || !Number.isSafeInteger(source.limit) || source.limit<1)
+    throw Error(name+' · grade ou releitura ausente.');
+  const total=source.first[0].total;
+  if (!Number.isSafeInteger(total) || total<0 || Math.max(1,Math.ceil(total/source.limit))!==source.first.length)
+    throw Error(name+' · total de páginas incompatível.');
+  const rows=[];
+  const signatures=new Set();
+  for (const [index,page] of source.first.entries()) {
+    const witness=source.recheck[index];
+    const start=index*source.limit;
+    const count=Math.min(source.limit,Math.max(0,total-start));
+    const params={...scope,page:index+1,start,limit:source.limit};
+    for (const read of [page,witness]) {
+      if (read?.total!==total || !read.request || Object.entries(params).some(([key,value])=>read.request[key]!==value) ||
+          !Array.isArray(read.rows) || read.rows.length!==count || read.rows.some(row=>!row || typeof row!=='object' || Array.isArray(row)))
+        throw Error(name+' · escopo ou paginação divergente.');
+      if (read.request.prodModel != null && read.request.prodModel!=='')
+        throw Error(name+' · filtro individual de produto em coleta integral.');
+    }
+    const signature=population(page.rows);
+    if (signatures.has(signature)) throw Error(name+' · página repetida.');
+    signatures.add(signature);
+    if (signature!==population(witness.rows) &&
+        (name!=='grouped' || source.first.length!==1 || population(page.rows,mutableGroupFields)!==population(witness.rows,mutableGroupFields)))
+      throw Error(name+' · conteúdo mudou na releitura.');
+    rows.push(...page.rows);
+  }
+  for (const row of rows) {
+    const fields=['lineId','lineIdNew'].map(key=>normalize(row[key])).filter(Boolean);
+    // A selectable dimension or an aggregate can never be assigned to a line
+    // solely because the outbound request contained that line.
+    const proven=source.lineField && ['lineId','lineIdNew'].includes(source.lineField) && normalize(row[source.lineField])===scope.lineId;
+    if (fields.some(value=>value!==scope.lineId) || (['summary','detail'].includes(name) && !proven))
+      throw Error(name+' · linha da resposta não comprovada.');
+    if (name==='detail' && (!normalize(row.lotId) || !normalize(row.productModel || row.prodModel)))
+      throw Error(name+' · ocorrência sem SN ou produto.');
+  }
+  return rows;
+}
+
+export function qualifyProductionEvidence(sources,scope) {
+  if (!/^TAN1010[123]$/.test(scope?.lineId) ||
+      !['dateFrom','dateTo'].every(key=>/^\d{8}$/.test(scope[key])) ||
+      !['startTimeZone','endTimeZone'].every(key=>/^(?:[01]\d|2[0-3])$/.test(scope[key])) ||
+      scope.dateFrom+scope.startTimeZone>=scope.dateTo+scope.endTimeZone)
+    throw Error('Escopo 3028 inválido.');
+  const grids=Object.fromEntries(kinds.map(name=>[name,checkedGrid(name,sources?.[name],scope)]));
+  if (grids.grouped.some(row=>!integer(row.qty))) throw Error('Agrupamento sem quantidade comprovada.');
+  const grouped=grids.grouped.reduce((sum,row)=>sum+Number(row.qty),0);
+  const units=grids.summary.length && grids.summary.every(row=>integer(row.totalDefectQty))
+    ? grids.summary.reduce((sum,row)=>sum+Number(row.totalDefectQty),0) : null;
+  if (!grids.detail.length && (grouped>0 || units>0)) throw Error('Detalhe vazio com falhas em outra grade.');
+  return {grids, counts:{summaryDefectiveUnits:units,nativeGroupedTotal:grouped,
+    nativeOccurrences:grids.detail.length, uniquePcbas:new Set(grids.detail.map(row=>normalize(row.lotId))).size}};
+}

@@ -1,0 +1,44 @@
+import {profileFromCatalog} from './profile.mjs';
+
+// Pin the reviewed private artifact by digest. The published source contains
+// no internal host, URL or source contract values.
+const approvedDigest='35763a99cc2a30dade5a4745230a56e833c2a03efb8af3466747230ace56f1ca';
+const catalog=document.querySelector('#catalog');
+const connect=document.querySelector('#connect');
+const status=document.querySelector('[role=status]');
+let pending;
+catalog.onchange=async()=>{
+  const file=catalog.files[0];
+  pending=undefined;
+  connect.disabled=true;
+  if (!file) return;
+  try {
+    const bytes=await file.arrayBuffer();
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    if (digest!==approvedDigest) throw Error('Selecione a revisão do catálogo indicada no guia desta edição.');
+    const profile=profileFromCatalog(JSON.parse(new TextDecoder().decode(bytes)));
+    if (catalog.files[0]!==file) return;
+    pending={origin:profile.origin,paths:{production:profile.paths.production}};
+    status.textContent='Catálogo conferido.';
+    connect.disabled=false;
+  } catch(error) { if(catalog.files[0]===file)status.textContent=error.message; }
+};
+connect.onclick=async()=>{
+  const profile=pending;
+  if (!profile) return;
+  connect.disabled=true;
+  catalog.disabled=true;
+  try {
+    const origin=new URL(profile.origin);
+    if (!await chrome.permissions.request({origins:[origin.protocol+'//'+origin.hostname+'/*']}))
+      throw Error('Acesso ao endereço do MES não concedido.');
+    const script={id:'ames-api-proof',matches:[origin.protocol+'//'+origin.hostname+'/asymes/*'],
+      js:['mes-client.js','mes-tab.js'],runAt:'document_idle'};
+    const registered=await chrome.scripting.getRegisteredContentScripts({ids:[script.id]});
+    if (registered.length) await chrome.scripting.updateContentScripts([script]);
+    else await chrome.scripting.registerContentScripts([script]);
+    await chrome.storage.local.set({profile});
+    status.textContent='Conectado. Recarregue a aba autenticada do MES e volte à Central API.';
+  } catch(error) { status.textContent=error.message; }
+  finally { connect.disabled=false; catalog.disabled=false; }
+};
