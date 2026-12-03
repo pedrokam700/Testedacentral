@@ -221,13 +221,15 @@ export async function readLocal(db,path,args){
     LINE_IDS.flatMap(key=>snapshots.find(p=>p.line_id===key)||[]);
   if(path==='/trends')return {rows:snapshots.slice(0,limit(args.get('limit'),80)).map(p=>({
     ...p.summary,line:p.line_id,collected_at:p.collected_at,snapshot_id:p.snapshot_id}))};
-  if(path==='/base/catalog')return {datasets:DATASETS.map(name=>({
-    dataset:name,name,label:name,rows:selected.reduce((total,p)=>total+p.datasets[name].length,0)
+  const baseRows=(snapshot,name)=>name==='process_defect_contexts'?snapshot.process_contexts||[]:snapshot.datasets[name];
+  const baseDatasets=[...DATASETS,'process_defect_contexts'];
+  if(path==='/base/catalog')return {datasets:baseDatasets.map(name=>({
+    dataset:name,name,label:name,rows:selected.reduce((total,p)=>total+baseRows(p,name).length,0)
   }))};
   if(path==='/base'){
     const dataset=args.get('dataset');
-    if(!DATASETS.includes(dataset))return null;
-    const all=selected.flatMap(p=>p.datasets[dataset]);
+    if(!baseDatasets.includes(dataset))return null;
+    const all=selected.flatMap(p=>baseRows(p,dataset));
     const offset=Math.max(0,Number(args.get('offset'))||0);
     return {rows:all.slice(offset,offset+limit(args.get('limit'))),total:all.length,server_paged:true,
       source_state:all.length?SOURCE_STATE.CACHED:SOURCE_STATE.NOT_COLLECTED};
@@ -267,6 +269,8 @@ export async function readLocal(db,path,args){
     fim:p.summary.period.end_at,quantidade:p.summary.quantity,fpy:p.summary.fpy,
     origem:p.source_id,coleta:p.collected_at,defeitos:p.summary.defect_rows})));
   xlsx.utils.book_append_sheet(workbook,sheet,'Revisões');
+  const processContextRows=selected.flatMap(snapshot=>snapshot.process_contexts||[]);
+  xlsx.utils.book_append_sheet(workbook,xlsx.utils.json_to_sheet(processContextRows),'CONTEXTOS_3022');
   return new Response(xlsx.write(workbook,{bookType:'xlsx',type:'array'}),{
     headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
   });

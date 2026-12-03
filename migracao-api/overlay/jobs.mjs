@@ -1,4 +1,4 @@
-import {projectRepairs,repairClock} from './repairs.mjs';
+import {projectRepairs,repairClock,repairWindows} from './repairs.mjs';
 import {createTraceReader} from './trace.mjs';
 import {createSnInvestigator} from './sn-investigation.mjs';
 import {createProductionCollector} from './production-capture.mjs';
@@ -151,11 +151,20 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       return {result};
     }
     if(job.kind==='repair_3012'){
-      const rows=await checkpoint('repairs',async()=>(await query('repairs',job.scope,{signal})).rows);
-      const result=await projectRepairs(rows,job.scope);
-      await guard();
-      for(const row of result)await db.localPut('repairs',row.row_key,row);
-      return {result:{rows:result.length,source:'3012',coverage:'observed_partial'}};
+      const windows=repairWindows(job.scope);
+      let count=0;
+      for(const [index,scope] of windows.entries()){
+        const key=JSON.stringify(['repairs',scope.start_at,scope.end_at]);
+        await change(id,{stage:'3012',progress:Math.round(index/windows.length*100),
+          message:'Janela '+(index+1)+' de '+windows.length+'.'});
+        await guard();
+        const saved=(await lookup(id)).checkpoints[key];
+        if(Number.isSafeInteger(saved)){count+=saved;continue;}
+        const result=await projectRepairs((await query('repairs',scope,{signal})).rows,scope);
+        await guard();
+        count+=await db.saveRepairChunk(id,key,result);
+      }
+      return {result:{rows:count,source:'3012',coverage:'observed_partial'}};
     }
     if(job.kind==='deep_trace'){
       const snapshots={...job.result?.snapshot_ids};
@@ -321,8 +330,18 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       const scope=Object.fromEntries(['sn','start_at','end_at','line','model','defect_code','repair_code','defect_type']
         .map(key=>[key,typeof body[key]==='string'?body[key].trim():'']));
       const start=repairClock(scope.start_at),end=repairClock(scope.end_at);
-      if(!exactSn(scope.sn) || !start || !end || start>=end || scope.line && !LINE_IDS.includes(scope.line))
-        throw Error('Selecione um SN exato e um período válido na 3012.');
+      if(scope.sn && !exactSn(scope.sn) || !scope.sn && !cap.repairPeriod || !start || !end ||
+          start>=end || scope.line && !LINE_IDS.includes(scope.line))
+        throw Error('Selecione um período válido. Informe o SN se o contrato não autorizar consulta por período.');
+      repairWindows(scope);
+      const signature=JSON.stringify(['repair_3012',scope]);
+      const previous=(await list()).find(item=>item.signature===signature &&
+        (live.includes(item.status)||['error','cancelled'].includes(item.status)&&Object.keys(item.checkpoints).length));
+      if(previous){
+        if(live.includes(previous.status))return previous;
+        return db.localUpdate('job',previous.id,current=>({...current,status:'queued',stage:'queued',
+          message:'Retomando as janelas pendentes.',error:'',finished_at:null}));
+      }
       return submit('repair_3012',scope,body.request_id);
     },
     async repairCapability(){

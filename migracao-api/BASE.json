@@ -1,11 +1,11 @@
 {
   "repository": "https://github.com/pedrokam700/Central-de-Controle-.git",
-  "sha": "a07c5e260655c7c1a5fe070598cfb7d549b798c0",
+  "sha": "8c84dab96e206c07447ff38efef9210f4dd03c59",
   "pullRequest": 98,
   "continuityIssue": 99,
-  "artifactId": 15645015233,
-  "artifactSha256": "5d8b053f11f1882ed2bbaa50176e601ae2be557ef0274ae5972b22a4b8f80e58",
+  "artifactId": 15759656250,
   "uploadedZipMatch": "unverified",
-  "previousQualifiedSha": "c501ea5bed85c11c91e7beb615a307df17195beb",
-  "qualificationRun": 46949379288
+  "previousQualifiedSha": "a07c5e260655c7c1a5fe070598cfb7d549b798c0",
+  "qualificationRun": 47170622464,
+  "actionsArchiveSha256": "24ea649d0f42a00899265827c475ee489fa580da89a7b29155a7712156d1416e"
 }

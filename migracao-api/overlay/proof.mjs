@@ -1,61 +1,107 @@
 import {appendBackupControls} from './backup-controls.mjs';
 import {browserQuery} from './connector.mjs';
-const storageByStore = new WeakMap();
-export function registerProofStorage(store, getStorage) { storageByStore.set(store,getStorage); }
+import {checks,qualifyPost} from './qualification.mjs';
+
+const servicesByStore=new WeakMap();
+export function registerProofStorage(store,storage,firebase) {
+  servicesByStore.set(store,{storage,firebase});
+}
 
 export function mountProof(root,store) {
-  if (!root || !storageByStore.has(store)) return;
+  const service=servicesByStore.get(store);
   const period=store.readingPeriod();
   const line=store.context().line_id || store.preferredLine();
-  if(!period || !line) return;
-  const scope=[line,period.start,period.end].join('|');
-  if(root.dataset.scope===scope) return;
+  if(!root || !service || !period || !line)return;
+  const scope=[store.sessionGeneration(),line,period.start,period.end].join('|');
+  if(root.dataset.scope===scope)return;
   root.dataset.scope=scope;
   root.replaceChildren();
+
+  const form=document.createElement('form');
+  const label=document.createElement('label');
+  label.textContent='SN conhecido no período (opcional)';
+  const sn=document.createElement('input');
+  sn.maxLength=128;
+  sn.autocomplete='off';
+  label.append(sn);
   const button=document.createElement('button');
   button.className='button secondary';
-  button.textContent='Verificar API 3028';
-  button.type='button';
+  button.textContent='Homologar Central API';
+  const cancel=document.createElement('button');
+  cancel.className='button secondary';
+  cancel.type='button';
+  cancel.textContent='Cancelar verificação';
+  cancel.hidden=true;
+  const download=document.createElement('button');
+  download.className='button secondary';
+  download.type='button';
+  download.textContent='Baixar diagnóstico';
+  download.hidden=true;
   const status=document.createElement('p');
-  const connector=document.createElement('p');
   status.setAttribute('role','status');
-  status.textContent='Verificação do resumo com a linha e o período selecionados.';
-  root.append(button,status,connector);
+  status.textContent='A verificação usa a linha e o período selecionados. O SN permite testar também histórico, processo, reparos e rastreabilidade.';
+  const list=document.createElement('ul');
+  form.append(label,button,cancel,download);
+  root.append(form,status,list);
+  const connector=document.createElement('p');
+  root.append(connector);
   void Promise.all([
-    browserQuery('capabilities',{},{signal:AbortSignal.timeout(2000)}),
-    fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2000)}).then(res=>res.json())
+    browserQuery('capabilities',{},{signal:AbortSignal.timeout(2500)}),
+    fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2500)}).then(res=>res.json())
   ]).then(([value,runtime])=>{
-    connector.textContent=value.connectorVersion&&value.connectorVersion===runtime.extensionVersion
-      ? 'Conector '+value.connectorVersion+' · revisão '+runtime.revision.slice(0,7)+'.':
-      'Recarregue o conector no Edge e depois as abas da Central e do MES.';
-  }).catch(()=>{connector.textContent='Conector ainda indisponível nesta aba.';});
-  appendBackupControls(root,storageByStore.get(store));
-  const {start,end}=period;
-  const remembered=async()=>{
-    const db=await storageByStore.get(store)();
-    const receipt=await db.latestProof(line,start,end);
-    if(receipt && status.isConnected && !button.disabled) {
-      status.textContent='Última verificação local · '+receipt.count+' registro(s) de resumo · '+receipt.readAt;
+    if(!/^[a-f0-9]{40}$/.test(runtime?.revision||''))return;
+    connector.textContent=value.connectorVersion===runtime.extensionVersion
+      ? 'Revisão '+runtime.revision.slice(0,7)+' · Conector '+runtime.extensionVersion+' carregado.'
+      : 'Revisão '+runtime.revision.slice(0,7)+' · Recarregue o conector no Edge e atualize as abas do MES e da Central.';
+  }).catch(()=>{connector.textContent='Conector indisponível nesta aba. Confira a extensão no Edge.';});
+  appendBackupControls(root,service.storage);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const serial=sn.value.trim();
+    if(serial && !/^[^\s\x00-\x1f\x7f]{1,128}$/.test(serial)){
+      status.textContent='Confira o SN informado.';
+      return;
     }
-  };
-  void remembered().catch(()=>{});
-  button.onclick=async()=>{
-    const getStorage=storageByStore.get(store);
+    const owner=store.sessionGeneration();
+    const visible=()=>owner===store.sessionGeneration() && root.dataset.scope===scope;
+    const controller=new AbortController();
+    cancel.onclick=()=>controller.abort();
+    list.replaceChildren();
     button.disabled=true;
-    status.textContent='Consultando o resumo 3028…';
-    try {
-      const lease=store.sessionGeneration();
-      const db=await getStorage();
-      const {rows}=await browserQuery('production',{line,start,end},{signal:AbortSignal.timeout(33000)});
-      if (lease!==store.sessionGeneration() || db!==await getStorage()) return;
-      if (!Array.isArray(rows) || rows.some(row=>row?.lineId!==line)) throw Error('O resumo retornou fora do escopo solicitado.');
-      const readAt=new Date().toISOString();
-      const receipt=await db.saveProof({line,start,end,readAt,rows:rows.map(row=>
-        Object.fromEntries(['lineId','prodModel','workShift','qty','totalDefectQty','fpy','checkFpy']
-          .filter(field=>['number','string'].includes(typeof row[field])).map(field=>[field,row[field]])))});
-      status.textContent=line+' · '+rows.length+' registro(s) de resumo · recibo local '+receipt.slice(0,8)+
-        '. Classificação, agrupamento e ocorrências ainda pendentes.';
-    } catch(error) { status.textContent=error.message; }
-    finally { button.disabled=false; }
+    cancel.hidden=false;
+    download.hidden=true;
+    download.onclick=null;
+    status.textContent='Homologação em andamento.';
+    try{
+      const report=await qualifyPost({period:{line,start:period.start,end:period.end},sn:serial,
+        signal:AbortSignal.any([controller.signal,AbortSignal.timeout(480000)]),
+        query:browserQuery,
+        runtime:()=>fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2500)}).then(res=>res.json()),
+        storage:async()=>(await service.storage()).checkStorage(),
+        projection:async()=>(await service.storage()).checkProjectedPeriod(line,period.start,period.end),
+        firebase:service.firebase,
+        onStep(name,{detail}){
+          if(!visible()){controller.abort();return;}
+          const item=document.createElement('li');
+          item.textContent=checks[name]+' · '+detail;
+          list.append(item);
+        }
+      });
+      if(!visible())return;
+      status.textContent='Verificação encerrada. Confira as etapas e baixe o diagnóstico consolidado.';
+      download.hidden=false;
+      download.onclick=()=>{
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+        link.download='central-api-homologacao.json';
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+      };
+    }catch{
+      if(visible())status.textContent=controller.signal.aborted?'Verificação cancelada.':'A verificação atingiu o limite de tempo.';
+    }finally{
+      button.disabled=false;
+      cancel.hidden=true;
+    }
   };
 }

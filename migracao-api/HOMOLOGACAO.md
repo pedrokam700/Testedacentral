@@ -1,6 +1,16 @@
-# Primeira instalação e homologação no posto
+# Atualização, instalação e homologação no posto
 
-O posto já confirmou o primeiro login, a interface e uma leitura autenticada do resumo 3028. Para esse posto, siga **Atualize preservando a base API** e depois **Capture em uma sessão do MES**.
+## Atualização operacional com o conector 0.5.0
+
+1. Extraia o ZIP da Central em uma nova pasta. Se houver coleta ativa, aguarde o término. Execute `03_ATUALIZAR_CENTRAL_API.cmd` e confirme `ATUALIZAR` quando solicitado.
+2. No Monitoramento, confira a revisão e a versão do conector carregado. Se a Central solicitar, abra `edge://extensions` no perfil da Central API, use **Recarregar** na extensão instalada e atualize as abas da Central e do A-MES.
+3. Na linha e no período escolhidos, use **Homologar Central API**. Um SN conhecido da janela permite verificar também 3012, 3074, 3022 e 2114. Envie o diagnóstico único somente quando precisar registrar as pendências da execução.
+
+O atualizador lê os registros da extensão no perfil dedicado, confere os arquivos do pacote e atualiza o diretório que o Edge registrou. O estado do catálogo, das permissões e dos contratos continua no perfil. O painel confirma a versão informada pela extensão após o Edge carregá-la.
+
+A homologação verifica o acesso ao Firebase de teste, a base local e as consultas autorizadas. Ela pode aproveitar as configurações de grade já mantidas pelo conector ou reconhecê-las quando disponíveis na aba A-MES. Se houver uma coleta integral no período, verifica também a projeção das telas. A comparação dos registros com as grades nativas e a coleta desassistida permanecem etapas físicas distintas. A agenda só é habilitada pelo operador.
+
+A conta, o catálogo e os contratos já instalados permanecem disponíveis no mesmo perfil. Use a importação assinada caso o painel indique um contrato pendente. Após a importação, **Atualizar esta linha** e os demais botões de coleta continuam sendo os fluxos operacionais.
 
 ## Faça uma vez
 
@@ -10,29 +20,16 @@ O posto já confirmou o primeiro login, a interface e uma leitura autenticada do
 
 O assistente aceita a configuração Web padrão do Firebase. A senha é usada no Firebase e na tela de login da Central API. Nenhuma chave administrativa é necessária. O posto grava a configuração em `%LOCALAPPDATA%\Central-Trabalho-API\firebase.local.json` e rejeita a configuração da instalação operacional.
 
-### Projeto CentralAPI já criado
+### Colaboradores no projeto de teste
 
-Abra o assistente, use a configuração Web e o UID da conta administrativa que você já criou e clique em **Salvar e gerar regras**. Publique a versão gerada no Firestore do mesmo projeto e reabra a Central API. Se já houve um primeiro login no piloto, a Central cria a entrada da equipe a partir do perfil existente. As regras de laboratório foram verificadas em emulador. Confira o primeiro login e a desativação de uma conta de teste no seu projeto antes de liberar o acesso à equipe.
+O posto já confirmou a configuração e o primeiro login. A atualização 0.5.0 utiliza as regras atuais do projeto de teste. Confira o primeiro login e a desativação de uma conta de teste antes de ampliar a equipe.
 
 Para autorizar outra pessoa, crie a conta dela em **Authentication → Usuários** no mesmo projeto. Em **Perfil → Gestão de Usuários**, informe nome, e-mail e UID e clique em **Autorizar colaborador**. O colaborador entra normalmente com a conta Firebase dele. Promoção, desativação e reativação ficam na mesma tela. O e-mail privado não faz parte da lista de nomes da equipe e as conversas pessoais da CORA ficam vinculadas ao UID.
 
-## Capture em uma sessão do MES
+## Comparação física pendente
 
-1. Em **3028**, escolha uma linha e uma janela encerrada que já tenha dados. Clique em **View**. Aguarde e, se for necessário na tela nativa para carregar o agrupamento ou detalhe, selecione o registro de resumo. Use **Salvar diagnóstico 3028** no conector quando as quatro grades tiverem sido exibidas.
-2. Clique em **Registrar metadados HTTP por 3 minutos** no conector. Repita a consulta 3028, selecione o resumo e avance uma página do detalhe. Em **3012**, consulte o SN autorizado com reparo conhecido usando uma janela curta e aguarde o resultado.
-3. Na mesma aba do MES, use **Salvar diagnóstico 3012** e **Salvar metadados HTTP**. Envie os três arquivos juntos no canal privado da equipe. O coletor de metadados observa as requisições nativas e registra nomes e tipos. Ele preserva a sessão e deixa de observar ao salvar ou após três minutos. [Contratos do MES](CONTRATOS.md)
-4. Se o coletor HTTP não vir as requisições nativas desta versão do navegador, confira **Rede → Fetch/XHR** uma única vez. Os pontos ainda sem confirmação são codificação e filtros de classificação, agrupamento e detalhe, se a classificação e o agrupamento sem total são respostas completas, e o tipo de conteúdo da requisição 3012. Guarde os metadados no canal privado.
+- A equipe de integração revisa as capturas já existentes e entrega o contrato assinado. Importe o JSON na extensão. Confirme a impressão digital por um canal independente na primeira importação. [Contratos do MES](CONTRATOS.md)
+- Após instalar o contrato, use **Atualizar esta linha** uma vez na janela aprovada. Compare com as quatro grades nativas da mesma linha e período. Confirme quantidade, produtos, ocorrências e paginação separadamente. Confira as três linhas e inclua uma janela com mais de um produto. Um diagnóstico pendente identifica exatamente a fonte a conferir.
+- Para testar a execução desassistida quando for desejado, habilite Monitoramento na Central e a agenda no assistente. Feche as janelas da edição API e aguarde o próximo disparo. Confira que o Edge reabriu, a sessão estava autenticada, o job foi concluído e a revisão foi gravada. A agenda fica desativada até essa escolha.
 
-## Importe e compare
-
-1. Receba o JSON assinado da equipe e confirme a impressão digital da chave por um canal separado na primeira importação. No conector, selecione **Pacote assinado** e clique em **Importar contratos**. A próxima revisão pode ser importada no mesmo posto. O guia de assinatura traz como desativar uma aprovação.
-2. Na Central API, rode **Verificar API 3028** e faça uma coleta integral da mesma linha e janela. Compare as quatro grades e os totais com a tela nativa e a Central Python. Repita para as três linhas e inclua uma janela com mais de um produto. Use **Consulta por SN** com o SN já conferido e compare 3074/2114/3022 e a consulta 3012 com a tela fonte. Para histórico em lote, configure a data inicial 3012 e escolha **Horários antigos** em Rastreabilidade depois de executar Reuso.
-3. Após validar a 3028 do posto, ative **Monitoramento** dentro da Central. Em **02_ABRIR_CONFIGURACAO_API.cmd**, escolha **Ativar coleta em segundo plano**. Feche as janelas da edição API e aguarde o próximo disparo do Windows, previsto a cada cinco minutos. O Windows reabre o perfil API minimizado com o coletor. Confira o job e a revisão salva na Central API. O Windows precisa estar ligado com o usuário da tarefa conectado. Login expirado exige entrar novamente no perfil API. O monitor e a agenda podem ser desativados separadamente.
-
-## Atualize preservando a base API
-
-1. Deixe o serviço API anterior aberto e conclua a coleta em andamento. Extraia o ZIP novo em outra pasta e rode **03_ATUALIZAR_CENTRAL_API.cmd**. Confira as duas revisões e digite **ATUALIZAR**.
-2. O atualizador confere a porta, o usuário, o comando, o executável e o diretório. Ele encerra o serviço reconhecido e redireciona a agenda se ela já estiver habilitada. A configuração Firebase e o perfil dedicado permanecem no mesmo local. A porta 8876 e o painel Monitoramento mostram a revisão em execução.
-3. Em `edge://extensions`, clique em **Recarregar** na extensão existente e recarregue as abas da Central e do MES. O atualizador troca os arquivos na pasta anterior conhecida do conector, preservando a identidade da extensão, o catálogo e os contratos. Se a extensão foi carregada de outro diretório, confira o caminho mostrado no Edge e atualize os arquivos nesse diretório antes de recarregar.
-
-Se o atualizador recusar a identidade, a Central deixa o processo da porta ativo. Use o console da instalação API anterior para encerrá-la apenas quando a identificar com certeza. A edição Python usa sua instalação habitual.
+O recurso de captura nativa continua disponível no conector caso uma divergência precise de nova evidência. Compartilhe esses recibos somente no canal privado da equipe.

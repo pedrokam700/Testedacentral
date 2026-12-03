@@ -5,7 +5,7 @@ A equipe responsável pela integração revisa as evidências da consulta nativa
 ## Evidência necessária
 
 - **3028**. Um diagnóstico das quatro grades e uma consulta de leitura por grade. Confira método, codificação, filtros semânticos, parâmetros `page/start/limit`, envelope e prova de linha em resumo e detalhe. Reconfirme agrupamento e detalhe com a resposta da mesma linha e janela. Uma grade que não apresente dados suficientes deve permanecer pendente.
-- **3012**. A requisição nativa observada usa relógio compacto. Confira o Content-Type da requisição, a paginação e os campos de autoria, comentário e horários antes de assinar. A URL vem do catálogo. Um registro sem relógio de falha fica ligado ao escopo consultado e pode ser exibido como candidato por SN.
+- **3012**. As evidências relatam relógio compacto e POST JSON. Confira os arquivos privados, a paginação e os campos de autoria, comentário e horários antes de assinar. A URL vem do catálogo. Um registro sem relógio de falha fica ligado ao escopo consultado e pode ser exibido como candidato por SN.
 - Guarde metadados no canal privado. Os diagnósticos do conector têm nomes e tipos, sem valores. Se o proxy não expuser a configuração necessária, capture os mesmos metadados manualmente na aba Rede. Preserve a evidência nativa de linha, método e paginação antes de assinar.
 
 ## Conteúdo do JSON revisado
@@ -30,3 +30,11 @@ node sign-contracts.mjs sign chave-privada.json contrato-revisado.json contratos
 ```
 
 Envie apenas `contratos-assinados.json` ao posto. O conector confere assinatura, versão, catálogo, diagnóstico da tela e campos aceitos. **Desativar contratos** revoga a aprovação local imediatamente. A reinstalação exige uma revisão maior assinada pela mesma chave. Para trocar a chave por decisão da equipe, remova e instale novamente a extensão no perfil dedicado e confirme a nova impressão digital.
+
+## Revisão com as capturas HTTP
+
+A equipe lê os metadados privados de todas as páginas e ignora status 0 como prova de formato ou completude. Cruzar o método, Content-Type, tipos do corpo e o envelope com os recibos nativos. O leitor JSON 3028 gera `_dc` na URL. Os campos opcionais de ocorrência e reparo continuam opcionais na importação. Os limites da produção, das falhas, das PCBAs e do detalhamento permanecem independentes.
+
+Para aprovar `periodOnly: true` na 3012, confirme a consulta compacta JSON sem o filtro de SN e o campo de horário do defeito. A Central divide até 31 dias em blocos de, no máximo, sete dias. Fora do modo por SN, cada registro precisa trazer SN e relógio de defeito que comprovem a janela. O SN exato permite manter registros legítimos sem esse relógio como candidatos. O conector repete uma vez uma resposta de transporte ausente ou temporariamente indisponível. Uma segunda falha deixa a janela pendente para retomada.
+
+Em 3028, o resumo e o detalhamento precisam de totais e releitura. Classificação e agrupamento podem usar uma única resposta apenas se o revisor tiver comprovação independente de que a leitura cobre a população inteira. Rever a presença dos filtros de linha e da janela nas requisições e a evidência de que os agregados correspondem à mesma consulta. A verificação local acusa a falta de contrato e continua pelas fontes já autorizadas.

@@ -1,6 +1,6 @@
 // Executed in the active native 3028 tab after an explicit operator action.
 // Inspect only grid definitions. The receipt contains no record or filter values.
-export function inspect3028(repairPath=null,reportError=false) {
+export function inspect3028(repairPath=null,reportError=false,allowRegistered=false) {
   try {
   const ids={summary:'grdListByConds',classification:'grdListByConds2',grouped:'grdSum',detail:'grdListDetail'};
   const registry=window.Ext?.ComponentManager?.all;
@@ -29,7 +29,7 @@ export function inspect3028(repairPath=null,reportError=false) {
     });
     const visible=matches.filter(({grid})=>tryRead(()=>grid.isVisible?.(true))===true);
     if(visible.length>1)throw Error('Mais de uma grade corresponde à consulta. Mantenha aberta somente a tela nativa desejada.');
-    const match=visible.length===1 ? visible[0] : matches.length===1 && !repairPath ? matches[0] : null;
+    const match=visible.length===1 ? visible[0] : matches.length===1 && (!repairPath||allowRegistered) ? matches[0] : null;
     if(!match)throw Error(repairPath?'Nenhuma grade 3012 visível corresponde à rota aprovada no catálogo.':'Abra e mantenha visível a tela nativa 3028.');
     const {grid,store,proxy}=match;
     if(tryRead(()=>store.isLoading?.()))throw Error('Aguarde o fim da consulta nativa.');

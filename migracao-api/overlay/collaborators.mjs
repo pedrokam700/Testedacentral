@@ -1,8 +1,16 @@
-import {doc,getDoc,writeBatch} from '../../vendor/browser/firebase/10.8.0/firebase-firestore.js';
+import {doc,getDoc,getDocFromServer,writeBatch} from '../../vendor/browser/firebase/10.8.0/firebase-firestore.js';
 
 const memberRef=(db,uid)=>doc(db,'users',uid);
 const directoryRef=(db,uid)=>doc(db,'apiDirectory',uid);
 const publicProfile=({name,role,disabled})=>({name,role,disabled});
+
+export async function verifyApiAccount(db,user,uid){
+  if(!user || user.uid!==uid)throw Error('Sessão indisponível.');
+  const profile=await getDocFromServer(memberRef(db,uid));
+  const data=profile.data();
+  if(data?.disabled!==false || data.email!==String(user.email||'').toLowerCase() ||
+      !['admin','user'].includes(data.role))throw Error('Perfil não autorizado.');
+}
 
 export async function ensureApiProfile(db,user,{bootstrapUid,adminEmail},fallbackName){
   const profile=memberRef(db,user.uid);

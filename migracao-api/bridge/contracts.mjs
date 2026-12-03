@@ -67,11 +67,12 @@ export function validateContracts(data,{profile,receipt,repairReceipt}={}){
   if(data.repairs){
     const entry=data.repairs;
     const keys=['sn','start_at','end_at','line','model','defect_code','repair_code','defect_type'];
-    if(!only(entry,[...common,'limit','fields','wire']) || !validProtocol(entry) || !validLimit(entry.limit) ||
+    if(!only(entry,[...common,'limit','fields','wire','periodOnly']) || !validProtocol(entry) || !validLimit(entry.limit) ||
       !only(entry.fields,keys) || !['sn','start_at','end_at'].every(key=>field(entry.fields[key])) ||
       !Object.values(entry.fields).every(field) ||
       new Set([...Object.values(entry.fields),...pageFields.map(key=>entry[key])]).size!==Object.keys(entry.fields).length+3 ||
       profile&&!profile.paths.repairs ||
+      entry.periodOnly!==undefined && (entry.periodOnly!==true||entry.wire!=='compact-factory-v1') ||
       entry.wire!==undefined && (entry.wire!=='compact-factory-v1'||entry.method!=='POST'||entry.encoding!=='json'||
         Object.values(entry.fields).some(name=>['procstep','unDisassemble'].includes(name))||
         pageFields.some(key=>['procstep','unDisassemble'].includes(entry[key]))))

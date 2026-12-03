@@ -14,7 +14,8 @@ export function projectPassages(rows,sn) {
     operation_name:txt(row.workingOper),station:txt(row.workingOperCode)==='A6900'?'A6900':txt(row.station||row.workingOperCode),
     mes_station:txt(row.station),event_time:stamp(row.tranTime),
     line:txt(row.lineCodeNew),shift:txt(row.shiftEnglish),
-    operator_id:txt(row.tranUserId),operator_name:txt(row.tranUser || row.tranUserName)
+    operator_id:txt(row.tranUserId),operator_name:txt(row.tranUser || row.tranUserName),
+    transaction:txt(row.tranDescEnglish).toUpperCase(),repair_action:txt(row.tranCmf3)
   }));
 }
 

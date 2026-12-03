@@ -44,6 +44,7 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
     if(route.encoding==='query')url.search=query;
     else if(route.encoding==='form')params.body=query;
     else {
+      url.searchParams.set('_dc',String(Date.now()));
       params.headers['Content-Type']='application/json; charset=UTF-8';
       params.body=JSON.stringify(body);
     }

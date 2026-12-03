@@ -64,12 +64,14 @@ try {
     "import {createMesIntegration} from './ames/api-migration/integration.mjs';");
   await replace('app.js', /import \{firestoreTransport\} from '\.\/ames\/firebase-sync\.mjs';/, '');
   await replace('app.js', /createMesIntegration\(state\.ames,firestoreTransport\(\{[^}]+\}\),/, 'createMesIntegration(state.ames,null,');
+  await replace('app.js', /createMesIntegration\(state\.ames,null,\{changed/,
+    'createMesIntegration(state.ames,null,{checkAccount:uid=>verifyApiAccount(db,currentAuthUser,uid),changed');
   await replace('app.js', /const ADMIN_EMAIL = '[^']+';/,
     "const {bootstrapUid,adminEmail}=await import('./ames/api-migration/experimental-firebase.mjs');");
   await replace('app.js', /import \{sanitizeLegacyUserMetadata,findLegacyUserMetadata\}/,
-    "import {ensureApiProfile,renderCollaborators} from './ames/api-migration/collaborators.mjs';\n    import {sanitizeLegacyUserMetadata,findLegacyUserMetadata}");
-  await replace('app.js', /import \{ensureApiProfile,renderCollaborators\}/,
-    "import {replayOfflineCreation} from './ames/api-migration/offline-write.mjs';\n    import {ensureApiProfile,renderCollaborators}");
+    "import {ensureApiProfile,renderCollaborators,verifyApiAccount} from './ames/api-migration/collaborators.mjs';\n    import {sanitizeLegacyUserMetadata,findLegacyUserMetadata}");
+  await replace('app.js', /import \{ensureApiProfile,renderCollaborators,verifyApiAccount\}/,
+    "import {replayOfflineCreation} from './ames/api-migration/offline-write.mjs';\n    import {ensureApiProfile,renderCollaborators,verifyApiAccount}");
   await replace('app.js', /const request=setDoc\(doc\(db,item\.collection,item\.documentId\),item\.payload\);/,
     "const ref=doc(db,item.collection,item.documentId);\n        const request=runTransaction(db,tx=>replayOfflineCreation(tx,ref,item.payload,sessionIsCurrent));");
   await replace('app.js', /\.then\(result=>\{\n        window\.__centralOfflineLegacyPending=result\.legacy_quarantined;/,
@@ -138,6 +140,10 @@ try {
     '...((currentCycleUnfailed||sequenceOnly)&&lastKnown?[lastKnown]:[])');
   await replace('ames/data/sn-forensics.mjs', /if\(currentCycleUnfailed&&lastKnown\)\{/,
     'if(currentCycleUnfailed&&!sequenceOnly&&lastKnown){');
+  await replace('ames/console-3012-fastlane.mjs', /O SQLite funciona como cache e somente lacunas temporais voltam ao MES\./, 'A Central API registra os blocos concluídos na base local.');
+  await replace('ames/console-3012-fastlane.mjs', /SQLite is used as cache and only temporal gaps return to MES\./, 'Central API stores completed windows locally.');
+  await replace('ames/console-3012-fastlane.mjs', /Sem SN, períodos grandes são divididos automaticamente em blocos com checkpoint\./, 'Consulte por SN ou, com contrato aprovado, use até 31 dias sem SN.');
+  await replace('ames/console-3012-fastlane.mjs', /Without an SN, large periods are automatically split into checkpointed chunks\./, 'Query by serial or, with an approved contract, use a window of up to 31 days without a serial.');
   await replace('ames/console-3012-fastlane.mjs', /^import /,
     "import {localRequest} from './api-migration/local-client.mjs';\nimport ");
   await replace('ames/console-3012-fastlane.mjs', /await fetch\(AGENT_URL/,
@@ -151,7 +157,7 @@ try {
   await replace('ames/agent-client.mjs', /const canOpenOfficial=.*;\n  const canPairFromOfficial=.*;/,
     'const canOpenOfficial=()=>false;\n  const canPairFromOfficial=()=>false;');
   // Keep the existing offline shell and notifications on the separate origin.
-  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','storage','production-proof','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
+  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','qualification','storage','production-proof','process-context','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
   const cacheVersion = createHash('sha256').update(baseline.sha).update(await readFile(new URL(import.meta.url)));
   for (const file of workerFiles) cacheVersion.update(await readFile(join(here,'overlay',file+'.mjs')));
   await replace('sw.js', /^const CACHE_REVISION=[^;]+;/m,
@@ -180,6 +186,9 @@ try {
   await replace('ames/console-view.mjs', /const LOCAL_CENTRAL_HREF = .*;/, "const LOCAL_CENTRAL_HREF = './';");
   await replace('ames/console-view.mjs', /preparation=createPreparationView\([^;]+;preparation.render\(\);/,
     "preparation=null;root.querySelector('[data-console-setup]')?.remove();");
+  await replace('ames/console-base-view.mjs', /Base local \/ SQLite/, 'Base local / IndexedDB');
+  await replace('ames/console-base-view.mjs', /paginação do agente/, 'paginação local');
+  await replace('ames/console-base-view.mjs', /agent-side paging/, 'local pagination');
   await replace('ames/console-view.mjs', /Agente local conectado\$\{a\.agent_build/,
     'Armazenamento API local ${a.agent_build');
   await replace('ames/console-view.mjs', /import \{withHistoricalTrends\}/, "import {mountProof} from './api-migration/proof.mjs';\nimport {renderApiSnEvidence} from './api-migration/sn-evidence.mjs';\nimport {withHistoricalTrends}");

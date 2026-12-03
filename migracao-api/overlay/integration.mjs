@@ -6,14 +6,19 @@ import {createJobEngine} from './jobs.mjs';
 import {browserQuery} from './connector.mjs';
 import {registerProofStorage} from './proof.mjs';
 
-export function createMesIntegration(store, _remote, {changed=()=>{}}={}) {
+export function createMesIntegration(store, _remote, {changed=()=>{}, checkAccount}={}) {
   let active;
   let storage,jobs;
   const connected = () => {
     if (!storage) throw Error('Sessão da Central API encerrada.');
     return storage;
   };
-  registerProofStorage(store,connected);
+  registerProofStorage(store,connected,async()=>{
+    if(!active || !checkAccount)throw Error('Sessão indisponível.');
+    const uid=active;
+    await checkAccount(uid);
+    if(uid!==active)throw Error('Sessão encerrada.');
+  });
   const api=createAgentFetch(connected,{getJobs:()=>jobs});
   const client = createAgentClient(store, {
     fetcher:api,

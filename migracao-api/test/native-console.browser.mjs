@@ -30,8 +30,9 @@ try {
       const uid='synthetic-lab-user';
       const db=await openStorage(uid);
       const identity=db.sourceId;
+      const assertOwner=owner=>{if(owner!==uid)throw Error('Wrong synthetic account');};
       let view;
-      const integration=createMesIntegration(store,{setDoc(){throw Error('must never publish');}},{changed:()=>view?.render()});
+      const integration=createMesIntegration(store,{setDoc(){throw Error('must never publish');}},{changed:()=>view?.render(),checkAccount:async owner=>assertOwner(owner)});
       integration.start(uid);
       const history=createMesHistorySource(integration.sync,integration.client,store);
       view=createConsoleView(document.querySelector('#candidate'),store,{agentClient:integration.client,history,locale:()=> 'pt-BR'});
@@ -104,6 +105,47 @@ try {
   assert.deepEqual(projected,{identityIndependent:true,sameContent:true,survivingIdentity:true,removed:1,
     reappeared:true,oldSame:true,initialComments:['outra evidência','primeira evidência'],revisions:4,
     counts:{summaryDefectiveUnits:1,nativeGroupedTotal:2,nativeOccurrences:2,uniquePcbas:1}});
+  const processCheck=await page.evaluate(async()=>{
+    const {processContexts}=await import('./ames/api-migration/process-context.mjs');
+    const {repairWindows,projectRepairs}=await import('./ames/api-migration/repairs.mjs');
+    const scope={start_at:'2026-12-01T07:00:00',end_at:'2026-12-09T07:00:00'};
+    const windows=repairWindows(scope);
+    const rows=await projectRepairs([{lotId:'CASE-A',defectEntryTime:'20261201080000',defectCode:'LAB'}],windows[0]);
+    let unclockedRejected=false;
+    try{await projectRepairs([{lotId:'CASE-A',defectCode:'LAB'}],windows[0]);}catch{unclockedRejected=true;}
+    const {openStorage}=await import('./ames/api-migration/storage.mjs');
+    const db=await openStorage('local test for 3012');
+    let receipt,repeat,persisted;
+    try{
+      await db.localPut('job','retry-job',{status:'running',checkpoints:{}});
+      receipt=await db.saveRepairChunk('retry-job','first',rows);
+      repeat=await db.saveRepairChunk('retry-job','first',[]);
+      persisted=(await db.localList('repairs')).length;
+    }finally{db.close();}
+    const line='TAN10101';
+    const base={pcba_sn:'CASE-A',line,operation_name:'Montagem',operation_code:'A5101',hist_seq:'0',operator_id:'LAB-A'};
+    const event=(hour,transaction,extra={})=>({...base,event_time:'2026-12-01T'+hour+':00:00-03:00',transaction,...extra});
+    const source=[
+      event('07','END LOT'),event('08','END LOT',{operator_id:'BRM-LAB'}),event('10','REPAIR',{operation_code:'A6900'}),
+      event('11','END LOT'),event('12','CHANGE CMF'),event('13','END LOT'),
+      {...event('09','END LOT'),line:'TAN10102'}
+    ];
+    const defect={pcba_sn:'CASE-A',defect_key:'case-1',defect_code:'LAB',defect_time:'2026-12-01T09:00:00-03:00'};
+    const [context]=processContexts([defect],source,line);
+    const [unbounded]=processContexts([defect],source.filter(row=>row.transaction!=='CHANGE CMF'),line);
+    return {windows,receipt,repeat,persisted,unclockedRejected,previous:context.previous_event_time,
+      returned:context.return_event_time,claimedGeneration:context.production_event_time??null,
+      unbounded:unbounded.return_event_time??null};
+  });
+  assert.equal(processCheck.windows.length,2);
+  assert.equal(processCheck.windows[0].end_at,'2026-12-08T06:59:59');
+  assert.equal(processCheck.windows[1].start_at,'2026-12-08T07:00:00');
+  assert.deepEqual([processCheck.receipt,processCheck.repeat,processCheck.persisted],[1,1,1]);
+  assert.equal(processCheck.unclockedRejected,true);
+  assert.equal(processCheck.previous,'2026-12-01T07:00:00-03:00');
+  assert.equal(processCheck.returned,'2026-12-01T11:00:00-03:00');
+  assert.equal(processCheck.claimedGeneration,null);
+  assert.equal(processCheck.unbounded,null);
   const expected=await page.evaluate(()=>window.caseData.views);
   assert.equal(expected.length,9);
   for (const id of expected) {
@@ -111,26 +153,37 @@ try {
     assert.equal(await page.locator('[data-console-pane="'+id+'"]').getAttribute('hidden'),null);
   }
   await page.locator('[data-console-view="monitor"]').evaluate(item=>item.click());
-  await page.evaluate(()=>{
+  const runtime=await (await context.request.get('http://127.0.0.1:8876/central-api-runtime.json')).json();
+  await page.evaluate((extensionVersion)=>{
     addEventListener('message',event=>{
-      if (event.data?.channel!=='central-api-read' || event.data.operation!=='production')return;
-      const {id,filters}=event.data;
-      window.postMessage({channel:'central-api-result',id,result:{rows:[{lineId:filters.line,qty:'100',fpy:'95%',totalDefectQty:5}]}},location.origin);
+      if(event.data?.channel!=='central-api-read')return;
+      const {id,operation,filters}=event.data;
+      const result=operation==='capabilities'?{configured:true,permission:true,connectorVersion:extensionVersion}:
+        operation==='production'?{rows:[{lineId:filters.line,qty:'100',fpy:'95%',totalDefectQty:5}]}:
+        operation==='native-summary'?{production:true,repairs:true}:null;
+      if(result)window.postMessage({channel:'central-api-result',id,result},location.origin);
     });
-    document.querySelector('[data-api-proof] button').click();
-  });
-  await page.waitForFunction(()=>document.querySelector('[data-api-proof]')?.textContent.includes('recibo local'));
-  assert.equal(await page.evaluate(async()=>{
-    const {store}=window.caseData;
-    const period=store.readingPeriod();
-    const {openStorage}=await import('./ames/api-migration/storage.mjs');
-    const db=await openStorage('synthetic-lab-user');
-    try {return (await db.latestProof(store.context().line_id||store.preferredLine(),period.start,period.end)).count;}
-    finally {db.close();}
-  }),1);
+    document.querySelector('[data-api-proof] form button').click();
+  },runtime.extensionVersion);
+  const diagnostic=page.getByRole('button',{name:'Baixar diagnóstico'});
+  await diagnostic.waitFor({state:'visible'});
+  const downloaded=page.waitForEvent('download');
+  await diagnostic.click();
+  const file=await downloaded;
+  const {readFile}=await import('node:fs/promises');
+  const report=JSON.parse(await readFile(await file.path(),'utf8'));
+  assert.equal(report.revision,runtime.revision);
+  assert.equal(report.checks.runtime.state,'verified');
+  assert.equal(report.checks.firebase.state,'verified');
+  assert.equal(report.checks.storage.state,'verified');
+  assert.equal(report.checks.native.state,'pending');
+  assert.equal(report.checks.summary.state,'verified');
+  assert.equal(report.checks.production.state,'blocked');
+  assert.equal(report.checks.repairs.state,'untested');
+  assert.doesNotMatch(JSON.stringify(report),/TAN10101|synthetic-lab-user|"rows"|95%/);
   await page.evaluate(()=>{
     addEventListener('message',event=>{
-      if(event.data?.channel!=='central-api-read'||event.data.operation==='production')return;
+      if(event.data?.channel!=='central-api-read'||['production','capabilities'].includes(event.data.operation))return;
       const {id,operation,filters}=event.data;
       const fixtures={
         materials:[

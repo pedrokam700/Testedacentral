@@ -15,6 +15,22 @@ function repairWireClock(value){
   return fields.year+fields.month+fields.day+fields.hour+fields.minute+fields.second;
 }
 
+async function repairResponse(url,options,compact){
+  for(let attempt=0;attempt<2;attempt++){
+    if(compact)url.searchParams.set('_dc',String(Date.now()));
+    let response;
+    try { response=await fetch(url,options); }
+    catch(error){
+      if(options.signal.aborted)throw error;
+      if(error.name!=='TypeError')throw error;
+    }
+    if(response && ![0,502,503,504].includes(response.status))return response;
+    if(attempt===0)continue;
+    if(response?.status)throw Error('3012 · serviço temporariamente indisponível (HTTP '+response.status+').');
+    throw Error('3012 · nenhuma resposta HTTP válida. Confira a conexão com o MES.');
+  }
+}
+
 async function readRepairs(profile,contract,scope){
   const field=value=>typeof value==='string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(value);
   const path=profile.paths.repairs;
@@ -27,13 +43,19 @@ async function readRepairs(profile,contract,scope){
      !Number.isSafeInteger(contract.limit) || contract.limit<1 || contract.limit>250)
     throw Error('Contrato HTTP 3012 ainda não confirmado.');
   const keys=['sn','start_at','end_at','line','model','defect_code','repair_code','defect_type'];
-  if(!scope || !['sn','start_at','end_at'].every(key=>typeof scope[key]==='string' && scope[key]))
-    throw Error('A 3012 exige SN e janela explícitos.');
+  if(!scope || !['start_at','end_at'].every(key=>typeof scope[key]==='string' && scope[key]) ||
+      !scope.sn && contract.periodOnly!==true)
+    throw Error('Selecione uma janela explícita e informe o SN quando o contrato exigir.');
   const start=repairWireClock(scope.start_at),end=repairWireClock(scope.end_at);
-  if(!/^[^\s\x00-\x1f\x7f]{1,128}$/.test(scope.sn) || !start || !end || start>=end ||
+  if(scope.sn && !/^[^\s\x00-\x1f\x7f]{1,128}$/.test(scope.sn) || !start || !end || start>=end ||
       scope.line && !/^TAN1010[123]$/.test(scope.line))
     throw Error('SN, linha ou período fora do escopo autorizado da 3012.');
   const compact=contract.wire==='compact-factory-v1';
+  if(!scope.sn){
+    const epoch=value=>Date.parse(value.slice(0,4)+'-'+value.slice(4,6)+'-'+value.slice(6,8)+
+      'T'+value.slice(8,10)+':'+value.slice(10,12)+':'+value.slice(12,14)+'Z');
+    if(!compact || epoch(end)-epoch(start)>7*86400000)throw Error('Limite de sete dias por consulta 3012 sem SN.');
+  }
   const payload=compact?{procstep:'1',unDisassemble:false}:{};
   for(const key of keys)if(scope[key]){
     if(!field(fields[key]) || typeof scope[key]!=='string' || scope[key].length>128)
@@ -58,8 +80,7 @@ async function readRepairs(profile,contract,scope){
     if(contract.encoding==='query')url.search=query;
     else if(contract.encoding==='form')options.body=query;
     else {options.body=JSON.stringify(body);options.headers['Content-Type']='application/json; charset=UTF-8';}
-    if(compact)url.searchParams.set('_dc',String(Date.now()));
-    const response=await fetch(url,options);
+    const response=await repairResponse(url,options,compact);
     if(response.status===401||response.status===403)throw Error('3012 · sessão MES ou permissão indisponível.');
     if(!response.ok)throw Error('3012 · HTTP '+response.status+'.');
     const result=await response.json().catch(()=>null);

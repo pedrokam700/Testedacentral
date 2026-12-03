@@ -55,7 +55,9 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         }).catch(()=>null);
       }
       if ((proof||background) && message.operation==='capabilities') {
-        return {configured:!!profile,production:approval?.production?.schema||null,repairs:!!approval?.repairs,
+        const origin=profile?new URL(profile.origin):null;
+        const permission=origin?await chrome.permissions.contains({origins:[origin.protocol+'//'+origin.hostname+'/*']}):false;
+        return {configured:!!profile,permission,contractRevision:approval?.revision||null,production:approval?.production?.schema||null,repairs:!!approval?.repairs,repairPeriod:approval?.repairs?.periodOnly===true,
           connectorVersion:chrome.runtime.getManifest().version};
       }
       if((proof||background) && message.operation==='open-mes'){
@@ -68,6 +70,22 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         if(!tab)await chrome.tabs.create({url:profile.origin+'/asymes/home',windowId:sender.tab.windowId,active:!background});
         if(background)await chrome.windows.update(sender.tab.windowId,{state:'minimized'}).catch(()=>{});
         return {ok:true};
+      }
+      if(proof && message.operation==='native-summary'){
+        const tab=await mesTab(sender.tab.windowId);
+        const status={production:!!native3028,repairs:!!native3012};
+        for(const [kind,key,stored,repairPath] of [
+          ['production','native3028',native3028,null],['repairs','native3012',native3012,profile?.paths?.repairs]
+        ]){
+          if(stored || kind==='repairs'&&!repairPath)continue;
+          const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
+            func:inspect3028,args:[repairPath?'/asymes'+repairPath:null,true,true]});
+          if(execution?.result?.grids){
+            await chrome.storage.local.set({[key]:execution.result});
+            status[kind]=true;
+          }
+        }
+        return status;
       }
       if (proof && !operations.includes(message.operation) && message.operation!=='grid-3028' && !(message.operation==='repairs' && approval?.repairs)) throw Error('Consulta não autorizada.');
       if ((proof||background) && message.operation==='grid-3028' &&

@@ -26,10 +26,33 @@ export function repairClock(value){
   return factoryWallMinute(expanded);
 }
 
+export function repairWindows(scope){
+  const wallEpoch=value=>{
+    const clock=repairClock(value);
+    if(!clock)return NaN;
+    const complete=clock.length===16?clock+':00':clock;
+    const valueAt=Date.parse(complete+'Z');
+    return Number.isFinite(valueAt)&&new Date(valueAt).toISOString().slice(0,19)===complete.slice(0,19) ? valueAt : NaN;
+  };
+  const start=wallEpoch(scope.start_at),end=wallEpoch(scope.end_at);
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end)throw Error('Janela 3012 inválida.');
+  const day=86400000,size=(scope.sn?90:7)*day;
+  if(!scope.sn && end-start>31*day)throw Error('Selecione até 31 dias para a 3012 sem SN.');
+  const display=n=>new Date(n).toISOString().slice(0,19);
+  const windows=[];
+  for(let from=start;from<=end;){
+    let to=Math.min(end,from+size-1000);
+    if(end-to===1000)to=end;
+    windows.push({...scope,start_at:display(from),end_at:display(to)});
+    from=to+1000;
+  }
+  return windows;
+}
+
 export async function projectRepairs(rows,scope){
   if(!Array.isArray(rows))throw Error('Lista 3012 ausente.');
   const boundaries=[scope.start_at,scope.end_at].map(repairClock);
-  if(!scope.sn || !boundaries[0] || !boundaries[1] || boundaries[0]>=boundaries[1])
+  if(!boundaries[0] || !boundaries[1] || boundaries[0]>boundaries[1])
     throw Error('Escopo 3012 inválido.');
   const data=new Map();
   for(const raw of rows){
@@ -38,7 +61,7 @@ export async function projectRepairs(rows,scope){
     const row=Object.fromEntries(Object.entries(aliases).map(([key,names])=>[key,
       names.map(name=>scalar(rawFields.get(field(name)))).find(Boolean)||null]));
     const timestamp=repairClock(row.defect_time);
-    if(row.pcba_sn!==scope.sn || row.defect_time && !timestamp || timestamp && (timestamp<boundaries[0] || timestamp>boundaries[1]) ||
+    if(!row.pcba_sn || scope.sn && row.pcba_sn!==scope.sn || !scope.sn && !timestamp || row.defect_time && !timestamp || timestamp && (timestamp<boundaries[0] || timestamp>boundaries[1]) ||
         scope.line && row.line!==scope.line)throw Error('Resultado 3012 fora do SN ou da janela de defeito.');
     for(const [filter,key] of [['model','product_model'],['defect_code','defect_code'],['repair_code','repair_code'],['defect_type','defect_reason_type']]){
       if(scope[filter] && row[key]!==scope[filter])throw Error('Filtro 3012 divergente na resposta.');

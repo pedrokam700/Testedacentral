@@ -28,8 +28,8 @@ async function files(path=''){
 }
 try {
   await cp(output,join(stage,'dist'),{recursive:true});
-  for(const name of ['serve.mjs','firebase-setup.mjs','windows-runtime.mjs','windows-task.mjs','scheduled.mjs','update-runtime.mjs',
-    'README.md','HOMOLOGACAO.md','CONTRATOS.md','EQUIVALENCIA.md','ADR-001.md'])
+  for(const name of ['serve.mjs','firebase-setup.mjs','windows-runtime.mjs','windows-extension.mjs','windows-task.mjs','scheduled.mjs','update-runtime.mjs',
+    'README.md','HOMOLOGACAO.md','HANDOFF.md','CONTRATOS.md','EQUIVALENCIA.md','ADR-001.md'])
     await cp(join(here,name),join(stage,name));
   for(const entry of await readdir(join(here,'windows')))
     await cp(join(here,'windows',entry),join(stage,entry));

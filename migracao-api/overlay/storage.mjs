@@ -2,6 +2,7 @@ import {normalizeCanonical} from '../data/canonical.mjs';
 import {requireLine} from '../data/contract.mjs';
 import {factoryWallMinute} from '../data/history.mjs';
 import {projectProductionCapture} from './project-production.mjs';
+import {processContexts} from './process-context.mjs';
 
 const result = request => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
@@ -276,7 +277,10 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
         const fingerprint=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(
           JSON.stringify([base.content_hash,datasets,trace.warnings]))));
         const content_hash=Array.from(fingerprint,b=>b.toString(16).padStart(2,'0')).join('');
-        const payload={...base,snapshot_revision,content_hash,datasets,coverage,source_coverage,
+        const contexts=trace.sources.includes('process')?
+          processContexts(datasets.defects,datasets.process_timeline,line):base.process_contexts||[];
+        const process_contexts=contexts.map(row=>({...row,source_id:sourceId,snapshot_id:id,snapshot_revision}));
+        const payload={...base,snapshot_revision,content_hash,datasets,coverage,source_coverage,process_contexts,
           capabilities:{process_timeline:datasets.process_timeline.length>0},
           api_trace:{warnings:trace.warnings,job_id:trace.jobId,base_hash:base.content_hash,stages:trace.stages}};
         validate(payload);
@@ -303,6 +307,44 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
           }
           return payload;
         });
+      });
+    },
+    async saveRepairChunk(jobId,key,rows) {
+      return transact('local','readwrite',async store=>{
+        const jobKey=[uid,'job',jobId];
+        const entry=await result(store.get(jobKey));
+        if(entry?.data?.status!=='running')throw new DOMException('Consulta cancelada.','AbortError');
+        const saved=entry.data.checkpoints[key];
+        if(Number.isSafeInteger(saved))return saved;
+        for(const row of rows)await result(store.put({uid,type:'repairs',id:row.row_key,data:row}));
+        await result(store.put({...entry,data:{...entry.data,checkpoints:{...entry.data.checkpoints,[key]:rows.length}}}));
+        return rows.length;
+      });
+    },
+    async checkProjectedPeriod(line,start,end) {
+      requireLine(line);
+      const versions=await this.list(line);
+      const latest=new Map();
+      for(const revision of versions){
+        const key=revision.snapshot_id;
+        if(!latest.has(key)||latest.get(key).snapshot_revision<revision.snapshot_revision)latest.set(key,revision);
+      }
+      for(const payload of latest.values()){
+        const period=payload.summary?.period;
+        if(!payload.api_3028 || factoryWallMinute(period?.start_at)!==factoryWallMinute(start) ||
+            factoryWallMinute(period?.end_at)!==factoryWallMinute(end))continue;
+        const view=normalizeCanonical(payload);
+        if(view.occurrences.length===payload.api_3028.counts.nativeOccurrences)return true;
+      }
+      return false;
+    },
+    async checkStorage() {
+      const id=randomId();
+      await transact('local','readwrite',async store=>{
+        const key=[uid,'qualification',id];
+        await result(store.add({uid,type:'qualification',id,data:{ok:true}}));
+        if((await result(store.get(key)))?.data?.ok!==true)throw Error('Releitura local inválida.');
+        await result(store.delete(key));
       });
     },
     async latestProof(line,start,end) {

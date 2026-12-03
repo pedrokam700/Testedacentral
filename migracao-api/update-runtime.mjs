@@ -1,11 +1,12 @@
 import {execFileSync,spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {cp,readFile,rename,rm,writeFile,realpath} from 'node:fs/promises';
+import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {dirname,join,basename} from 'node:path';
 import {createInterface} from 'node:readline/promises';
 import {fileURLToPath} from 'node:url';
 import {origin,windowsDirectory} from './windows-runtime.mjs';
 import {scheduleEnabled,setSchedule} from './windows-task.mjs';
+import {findEdgeExtension,refreshExtension,validatePackageExtension} from './windows-extension.mjs';
 
 const currentDir=dirname(fileURLToPath(import.meta.url));
 const legacy={
@@ -75,32 +76,33 @@ async function verifyInstallation(listener,shown,localOwner){
   return {dir,modern:isModern};
 }
 
-async function refreshExtension(directory){
-  const installed=await json(join(directory,'manifest.json'));
-  const incoming=join(currentDir,'dist','conector-api');
-  const next=await json(join(incoming,'manifest.json'));
-  if(installed.name!==next.name || installed.manifest_version!==3 ||
-      !/^0\.[2-9]\.0$/.test(installed.version) || !same(directory,await realpath(directory)))
-    throw Error('Pasta do conector anterior não reconhecida.');
-  if(installed.version===next.version)return;
-  const marker=randomUUID();
-  const pending=directory+'.atualizacao-'+marker;
-  const backup=directory+'.anterior-'+marker;
-  await cp(incoming,pending,{recursive:true,errorOnExist:true,force:false});
+async function prepareConnector(extension,fallback,incoming){
+  const directory=extension?.directory||fallback;
+  if(!directory){
+    console.log('Conector ainda não registrado no perfil dedicado. Abra o guia de instalação da Central API.');
+    return;
+  }
+  await refreshExtension(directory,incoming);
+  const file=join(windowsDirectory,'extension-directory.json');
+  const pending=file+'.'+randomUUID()+'.tmp';
+  await mkdir(windowsDirectory,{recursive:true});
   try{
-    await rename(directory,backup);
-    try{await rename(pending,directory);}
-    catch(error){await rename(backup,directory);throw error;}
-  }finally{await rm(pending,{recursive:true,force:true});}
+    await writeFile(pending,JSON.stringify(directory),{mode:0o600,flag:'wx'});
+    await rename(pending,file);
+  }finally{await rm(pending,{force:true});}
+  console.log(extension?'Pasta e ID registrados no Edge foram preservados.':'Arquivos do conector atualizados. O Edge ainda precisa confirmar a identidade.');
+  console.log('Se a Central solicitar, use Recarregar na extensão em edge://extensions e atualize as abas do MES e da Central.');
 }
-
 async function update(){
   if(!windowsDirectory)throw Error('Execute a atualização no Windows do posto.');
   const next=await json(join(currentDir,'dist','api-build.json'));
+  const incoming=await validatePackageExtension(currentDir,next);
   const listener=windowsListener();
   const shown=await remote('/api-build.json');
   if(!listener){
     console.log('Porta 8876 disponível.');
+    const extension=await findEdgeExtension(join(windowsDirectory,'EdgeProfile'));
+    await prepareConnector(extension,null,incoming);
     if(await scheduleEnabled())await setSchedule(true);
   }
   if(listener){
@@ -116,7 +118,9 @@ async function update(){
       const live=windowsListener();
       if(live?.pid!==listener.pid||live?.birth!==listener.birth||!same(live?.executable,listener.executable))
         throw Error('A porta 8876 mudou durante a atualização.');
-      if(await scheduleEnabled())await setSchedule(true);
+      const extension=await findEdgeExtension(join(windowsDirectory,'EdgeProfile'));
+      const fallback=previous.modern&&owner.extensionDirectory||join(previous.dir,'dist','conector-api');
+      await prepareConnector(extension,fallback,incoming);
       if(previous.modern){
         const stopped=await fetch(origin+'/central-api-stop',{method:'POST',redirect:'error',
           headers:{'X-Central-Stop':owner.token},signal:AbortSignal.timeout(10000)});
@@ -124,13 +128,13 @@ async function update(){
         for(let attempt=0;attempt<20 && await remote('/central-api-runtime.json');attempt++)
           await new Promise(resolve=>setTimeout(resolve,250));
       }else windowsListener(listener);
-      const directory=previous.modern&&owner.extensionDirectory||join(previous.dir,'dist','conector-api');
-      try{
-        await refreshExtension(directory);
-        await writeFile(join(windowsDirectory,'extension-directory.json'),JSON.stringify(directory),{mode:0o600});
-        console.log('Conector atualizado na mesma pasta. No Edge, use Recarregar nesta extensão e recarregue as abas do MES e da Central.');
-      }catch(error){console.log('Conector preservado. Confira sua pasta no Edge. '+error.message);}
-    }else if(!sameBuild(next,shown))throw Error('O diretório foi alterado enquanto a Central estava em execução.');
+      if(windowsListener())throw Error('A porta 8876 não foi liberada pelo serviço anterior.');
+      if(await scheduleEnabled())await setSchedule(true);
+    }else{
+      if(!sameBuild(next,shown))throw Error('O diretório foi alterado enquanto a Central estava em execução.');
+      const extension=await findEdgeExtension(join(windowsDirectory,'EdgeProfile'));
+      await prepareConnector(extension,previous.modern?owner.extensionDirectory:null,incoming);
+    }
   }
   console.log('Iniciando a revisão '+next.apiRevision.slice(0,7)+'.');
   const options=process.argv.includes('--service-only')?[]:['--edge'];

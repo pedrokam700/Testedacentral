@@ -24,3 +24,5 @@ Os diagnósticos da extensão registram a configuração nativa da 3028 e da 301
 ## Pacote portátil Windows
 
 Use `02_ABRIR_CONFIGURACAO_API.cmd` na primeira vez e `01_ABRIR_CENTRAL_API.cmd` no dia a dia. O runtime acompanha o pacote. A instalação guarda a configuração e o perfil Edge em `%LOCALAPPDATA%\Central-Trabalho-API`. A coleta em segundo plano é opcional, roda sob a conta conectada do Windows e usa as sessões existentes no perfil dedicado. Veja [instalação, homologação e atualização](HOMOLOGACAO.md) e a [matriz de equivalência](EQUIVALENCIA.md).
+
+Para atualizar uma instalação existente e verificar a operação, siga a seção **Atualização operacional** em [HOMOLOGACAO.md](./HOMOLOGACAO.md).

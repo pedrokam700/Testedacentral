@@ -64,3 +64,43 @@ test('native observer exports HTTP shape, not form values, serials, headers or c
     delete globalThis.window;delete globalThis.XMLHttpRequest;delete globalThis.location;
   }
 });
+
+test('3012 retries one interrupted response without skipping or duplicating pages',async()=>{
+  const offsets=[];
+  let fail=true;
+  const fetch=async(_url,options)=>{
+    const body=JSON.parse(options.body);
+    offsets.push(body.start);
+    if(body.start===1&&fail){
+      fail=false;
+      return {status:0,ok:false};
+    }
+    return Response.json({success:true,msgcode:'CMN-0000',total:2,list:[
+      {lotId:scope.sn,defectCode:'LAB'+body.start,...(body.start===0?{repairComment:'Synthetic'}:{})}
+    ]});
+  };
+  const read=runInNewContext(wire+'\nreadRepairs',{URL,URLSearchParams,AbortSignal,fetch,location:{origin:'http://mes.example.test'}});
+  const response=await read(profile,{...contract,limit:1},scope);
+  assert.deepEqual(offsets,[0,1,1]);
+  assert.deepEqual(Array.from(response.rows,row=>row.defectCode),['LAB0','LAB1']);
+  let attempts=0;
+  const down=runInNewContext(wire+'\nreadRepairs',{URL,URLSearchParams,AbortSignal,location:{origin:'http://mes.example.test'},
+    fetch:async()=>{attempts++;return {status:0,ok:false};}});
+  await assert.rejects(down(profile,contract,scope),/nenhuma resposta HTTP válida/);
+  assert.equal(attempts,2);
+});
+
+test('3012 without an SN requires signed period scope and limits each request',async()=>{
+  let calls=0;
+  const read=runInNewContext(wire+'\nreadRepairs',{URL,URLSearchParams,AbortSignal,location:{origin:'http://mes.example.test'},
+    fetch:async(_url,options)=>{
+      calls++;
+      assert.equal(Object.hasOwn(JSON.parse(options.body),'fixtureSerial'),false);
+      return Response.json({success:true,msgcode:'CMN-0000',total:0,list:[]});
+    }});
+  const {sn,...period}=scope;
+  await assert.rejects(read(profile,contract,period),/informe o SN/);
+  await assert.rejects(read(profile,{...contract,periodOnly:true},{...period,end_at:'2026-12-12T00:00'}),/sete dias/);
+  assert.equal((await read(profile,{...contract,periodOnly:true},period)).rows.length,0);
+  assert.equal(calls,1);
+});
