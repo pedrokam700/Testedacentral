@@ -63,7 +63,10 @@ jobs:
               $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
               $task = Get-ScheduledTask -TaskName "Central API - $sid" -TaskPath '\'
               $expectedArguments = '"' + (Join-Path $root 'scheduled.mjs') + '"'
-              if ($task.Actions.Execute -ne $runtime -or $task.Actions.Arguments -ne $expectedArguments) { throw 'Comando da tarefa diverge do pacote' }
+              $registeredRuntime = [IO.Path]::GetFullPath($task.Actions.Execute.Trim('"'))
+              if ($registeredRuntime -ne [IO.Path]::GetFullPath($runtime) -or $task.Actions.Arguments.Trim() -ne $expectedArguments) {
+                throw "Comando divergente. Executável [$($task.Actions.Execute)], esperado [$runtime]. Argumentos [$($task.Actions.Arguments)], esperado [$expectedArguments]"
+              }
               if ($task.Principal.LogonType -ne 'Interactive' -or $task.Triggers.Repetition.Interval -ne 'PT5M') { throw 'Escopo da agenda divergente' }
             } finally {
               Invoke-RestMethod "$http/configurar/agenda" -Method Post -Headers @{Origin=$http} -ContentType 'application/json' -Body '{"enabled":false}' | Out-Null
