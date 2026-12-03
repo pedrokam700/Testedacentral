@@ -61,8 +61,10 @@ jobs:
               $scheduled = Invoke-RestMethod "$http/configurar/agenda" -Method Post -Headers @{Origin=$http} -ContentType 'application/json' -Body '{"enabled":true}'
               if (!$scheduled.enabled) { throw 'Registro da tarefa indisponível' }
               $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-              $description = & schtasks.exe /Query /TN "Central API - $sid" /XML
-              if ($LASTEXITCODE -ne 0 -or ($description -join ' ') -notmatch 'scheduled\.mjs') { throw 'Tarefa esperada ausente' }
+              $task = Get-ScheduledTask -TaskName "Central API - $sid" -TaskPath '\'
+              $expectedArguments = '"' + (Join-Path $root 'scheduled.mjs') + '"'
+              if ($task.Actions.Execute -ne $runtime -or $task.Actions.Arguments -ne $expectedArguments) { throw 'Comando da tarefa diverge do pacote' }
+              if ($task.Principal.LogonType -ne 'Interactive' -or $task.Triggers.Repetition.Interval -ne 'PT5M') { throw 'Escopo da agenda divergente' }
             } finally {
               Invoke-RestMethod "$http/configurar/agenda" -Method Post -Headers @{Origin=$http} -ContentType 'application/json' -Body '{"enabled":false}' | Out-Null
             }
