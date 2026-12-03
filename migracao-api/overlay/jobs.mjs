@@ -1,3 +1,4 @@
+import {projectRepairs,repairClock} from './repairs.mjs';
 import {createTraceReader} from './trace.mjs';
 import {createSnInvestigator} from './sn-investigation.mjs';
 import {createProductionCollector} from './production-capture.mjs';
@@ -8,7 +9,7 @@ const live=['queued','running','cancelling'];
 const time=()=>new Date().toISOString();
 const exactSn=v=>typeof v==='string' && v.trim() && v.trim().length<=128 && !/[\x00-\x1f\x7f]/.test(v);
 
-export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Date(),interval=2000}={}) {
+export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Date(),interval=2000,updated=()=>{}}={}) {
   const session=new AbortController();
   const investigate=createSnInvestigator(query);
   const readTrace=createTraceReader(query);
@@ -73,6 +74,13 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       await guard();
       return {result};
     }
+    if(job.kind==='repair_3012'){
+      const rows=await checkpoint('repairs',async()=>(await query('repairs',job.scope,{signal})).rows);
+      const result=await projectRepairs(rows,job.scope);
+      await guard();
+      for(const row of result)await db.localPut('repairs',row.row_key,row);
+      return {result:{rows:result.length,source:'3012',coverage:'observed_partial'}};
+    }
     if(job.kind==='deep_trace'){
       const snapshots={...job.result?.snapshot_ids};
       const warnings=[];
@@ -132,11 +140,14 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         await change(job.id,{status:'cancelled',stage:'cancelled',finished_at:time()});
         return;
       }
+      const claimed=await db.localUpdate('job',job.id,current=>current.status==='cancelling'
+        ? {...current,status:'cancelled',stage:'cancelled',finished_at:time()}
+        : {...current,status:'running',stage:'running',started_at:current.started_at||time(),message:'Consultando fontes autorizadas.'});
+      if(claimed.status!=='running')return;
       active={id:job.id,cancel:new AbortController()};
       const signal=AbortSignal.any([session.signal,active.cancel.signal]);
-      await change(job.id,{status:'running',stage:'running',started_at:job.started_at||time(),message:'Consultando fontes autorizadas.'});
       try {
-        const {result,failed}=await execute(job,signal);
+        const {result,failed}=await execute(claimed,signal);
         const patch=failed?{status:'error',stage:'partial',message:'Há linhas pendentes.'}:
           {status:'done',stage:'done',message:'Consulta local concluída.',progress:100};
         await db.localUpdate('job',job.id,current=>({...current,
@@ -148,7 +159,10 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
           await change(job.id,{status:cancelled?'cancelled':'error',stage:cancelled?'cancelled':'error',
             error:cancelled?'':error.message,finished_at:time()});
         }
-      } finally {active=null;}
+      } finally {
+        active=null;
+        if(!session.signal.aborted)updated();
+      }
     });
   }
   async function monitorTick(){
@@ -178,10 +192,25 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
     start(){if(timer===undefined)timer=setTimeout(tick,0);},
     stop(){session.abort();clearTimeout(timer);},
     lookup,list,runAvailable,
+    openMes:()=>query('open-mes',{}, {signal:session.signal}),
     sn(body){
       if(!exactSn(body.sn))throw Error('Informe um SN válido.');
       return submit('sn_lookup',{sn:body.sn.trim(),lookup_mode:body.lookup_mode==='component'?'component':'sn',
         include_3012:body.include_3012===true},body.request_id);
+    },
+    async repairs(body){
+      const cap=await inspect({signal:session.signal});
+      if(!cap.repairs)throw Error('Contrato HTTP da 3012 ainda não confirmado.');
+      const scope=Object.fromEntries(['sn','start_at','end_at','line','model','defect_code','repair_code','defect_type']
+        .map(key=>[key,typeof body[key]==='string'?body[key].trim():'']));
+      const start=repairClock(scope.start_at),end=repairClock(scope.end_at);
+      if(!exactSn(scope.sn) || !start || !end || start>=end || scope.line && !LINE_IDS.includes(scope.line))
+        throw Error('Selecione um SN exato e um período válido na 3012.');
+      return submit('repair_3012',scope,body.request_id);
+    },
+    async repairCapability(){
+      try {return Boolean((await inspect({signal:AbortSignal.timeout(1600)})).repairs);}
+      catch{return false;}
     },
     async trace(body){
       if(!['full','reuse_only','process_only'].includes(body.trace_mode))throw Error('Modo de rastreabilidade API indisponível.');

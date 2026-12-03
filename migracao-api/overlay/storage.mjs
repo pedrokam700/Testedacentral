@@ -85,8 +85,9 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
         const stores=['revisions','evidence','production','local'];
         const data=await Promise.all(stores.map(name=>result(tx.objectStore(name).getAll())));
         const entries=Object.fromEntries(stores.map((name,i)=>[name,data[i].filter(row=>row.uid===uid)]));
-        entries.local=entries.local.filter(row=>row.type==='job' &&
-          ['done','error','cancelled'].includes(row.data.status)).map(row=>({...row,data:{...row.data,checkpoints:{}}}));
+        entries.local=entries.local.filter(row=>row.type==='repairs' || row.type==='job' &&
+          ['done','error','cancelled'].includes(row.data.status)).map(row=>row.type==='job'
+            ? {...row,data:{...row.data,checkpoints:{}}} : row);
         return {format:'central-api-storage-v1',uid,sourceId,createdAt:new Date().toISOString(),entries};
       });
     },
@@ -107,8 +108,9 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
             revision.snapshot_revision===row.snapshot_revision && revision.payload.content_hash===row.content_hash &&
             revision.payload.summary.period.start_at===row.scope[2] && revision.payload.summary.period.end_at===row.scope[3] &&
             revision.payload.summary.period.mode===row.scope[4])))throw Error('Registro de produção sem revisão correspondente.');
-      if(entries.local.some(row=>row.type!=='job' || row.id!==row.data?.id ||
-          !['done','error','cancelled'].includes(row.data.status)))throw Error('Backup contém jobs incompatíveis.');
+      if(entries.local.some(row=>row.type==='repairs'
+          ? row.id!==row.data?.row_key || !/^[a-f0-9]{32}$/.test(row.id)
+          : row.type!=='job' || row.id!==row.data?.id || !['done','error','cancelled'].includes(row.data.status)))throw Error('Backup contém jobs incompatíveis.');
       if(!locks)throw Error('Coordenação entre abas indisponível.');
       return locks.request('central-api-job:'+uid,{ifAvailable:true},async jobLock=>{
         if(!jobLock)throw Error('Aguarde a consulta atual terminar antes da restauração.');
@@ -139,7 +141,7 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
               if(name==='production'&&old.snapshot_id===row.snapshot_id&&old.snapshot_revision<row.snapshot_revision){
                 await result(target.put(row));continue;
               }
-              if(name==='local'&&JSON.stringify({...old.data,checkpoints:{}})===JSON.stringify(row.data))continue;
+              if(name==='local'&&row.type==='job'&&JSON.stringify({...old.data,checkpoints:{}})===JSON.stringify(row.data))continue;
               throw Error('Conflito de identidade durante a restauração.');
             }
           }

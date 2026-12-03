@@ -167,7 +167,7 @@ try {
     const grades=['summary','classification','grouped','detail'];
     const schema=Object.fromEntries(grades.map(grade=>[grade,{approved:true,limit:10,lineField:'lineId'}]));
     const reads=async(op,filters)=>{
-      if(op==='capabilities')return {configured:true,production:schema};
+      if(op==='capabilities')return {configured:true,production:schema,repairs:true};
       if(op==='grid-3028'){
         const {grade,params}=filters;
         scopes.push([grade,params.lineId,params.prodModel??null]);
@@ -182,6 +182,8 @@ try {
         const prior={...current,autCmf2:'TRACE-OLD-BOARD',bindStatus:'N',createTime:'20231231220000',updateTime:'20240101080000'};
         return {rows:filters.sn==='TRACE-PCBA'?[current]:[current,prior,{...prior,matId:'DIFFERENT-PART',autCmf2:'NO-MATCH'}]};
       }
+      if(op==='repairs')return {rows:[{lotId:filters.sn,defectEntryTime:'2024-01-01T10:00:00-03:00',
+        defectCode:'F-REPAIR',repairUser:'USER-TRACE',repairComment:'Comentário sintético',repairTime:'2024-01-01T11:00:00-03:00'}]};
       if(op==='shifts')return {rows:[{key1:'SHIFT'}]};
       if(op==='debug')return {rows:[{lotId:filters.sn,defectHistSeq:8,defectCode:'F-OLD'}]};
       if(op==='process')return {rows:[{lotId:filters.sn,histSeq:1,workingOperCode:'TST',tranTime:'20240101090200'}]};
@@ -202,6 +204,14 @@ try {
       await engine.production({...body,request_id:'repeat'});
       await engine.runAvailable();
       const originalTrace=await engine.lookup('trace');
+      await engine.repairs({sn:'TRACE-PCBA',start_at:'2024-01-01T07:00',end_at:'2024-01-02T07:00',request_id:'repair'});
+      await engine.runAvailable();
+      const {projectRepairs}=await import('./ames/api-migration/repairs.mjs');
+      let rejectedScope=false;try{
+        await projectRepairs([{lotId:'OTHER-SN',defectTime:'2024-01-01T10:00:00-03:00'}],
+          {sn:'TRACE-PCBA',start_at:'2024-01-01T07:00',end_at:'2024-01-02T07:00'});
+      }catch{rejectedScope=true;}
+      const repairs=await db.localList('repairs');
       await engine.sn({sn:'RESUME-TEST',request_id:'queued'});
       await engine.cancel('queued');
       await engine.runAvailable();
@@ -210,11 +220,14 @@ try {
         matches:future.datasets.material_reuse[0]?.previous_pcbas,
         historicalTime:future.datasets.pcba_history[0]?.defect_time,
         process:future.datasets.process_timeline[0]?.event_time,
-        status:originalTrace.status,cancelled:(await engine.lookup('queued')).status};
+        status:originalTrace.status,cancelled:(await engine.lookup('queued')).status,
+        rejectedScope,repairComment:repairs[0]?.repair_comment,repairAuthor:repairs[0]?.repair_user,
+        repairName:repairs[0]?.repair_user_name};
     } finally {engine.stop();db.close();}
   });
   assert.deepEqual(operation,{grades:16,saved:2,stableId:true,matches:['TRACE-OLD-BOARD'],
-    historicalTime:null,process:'2024-01-01T09:02:00',status:'done',cancelled:'cancelled'});
+    historicalTime:null,process:'2024-01-01T09:02:00',status:'done',cancelled:'cancelled',
+    rejectedScope:true,repairComment:'Comentário sintético',repairAuthor:'USER-TRACE',repairName:null});
   await context.setOffline(true);
   assert.equal(await page.evaluate(async()=>{
     const r=await window.caseData.integration.client.savedSnHistory({sn:'TEST-BOARD'});

@@ -19,13 +19,35 @@ export function createAgentFetch(open, {now=()=>new Date(), getJobs=()=>null}={}
     const storage = await open();
     options.signal?.throwIfAborted();
     const args = url.searchParams;
+    const defaultConfig={configured_lines:LINE_IDS,production_day_start:'07:00',timezone:'America/Sao_Paulo',performance:'balanced'};
+    const getConfig=async()=>({...defaultConfig,...await storage.localGet('setting','config')});
     const jobs=await getJobs();
     const method=options.method||'GET';
     if(method==='POST'){
-      if(path==='/3012/query'||path==='/repairs/refresh')return json({error:'Contrato HTTP da 3012 ainda não confirmado.'},501);
+      if(path==='/repairs/refresh')return json({error:'Contrato HTTP da 3012 ainda não confirmado.'},501);
       if(!jobs)return json({error:'Sessão de consultas indisponível.'},503);
       const body=JSON.parse(options.body||'{}');
       try {
+        if(path==='/config'){
+          const previous=await getConfig();
+          const patch={};
+          if(body.configured_lines!==undefined){
+            if(!Array.isArray(body.configured_lines)||!body.configured_lines.length||
+                body.configured_lines.some(line=>!LINE_IDS.includes(line)))throw Error('Linhas da edição API inválidas.');
+            patch.configured_lines=[...new Set(body.configured_lines)];
+          }
+          if(['fast','balanced','safe'].includes(body.performance))patch.performance=body.performance;
+          if(body.ames_start_date!==undefined){
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(body.ames_start_date))throw Error('Data inicial inválida.');
+            patch.ames_start_date=body.ames_start_date;
+          }
+          if(!Object.keys(patch).length)throw Error('Nenhuma configuração independente da edição API foi selecionada.');
+          const config={...previous,...patch};
+          await storage.localPut('setting','config',config);
+          return json({config});
+        }
+        if(path==='/chrome/start')return json(await jobs.openMes());
+        if(path==='/3012/query')return json(await jobs.repairs(body));
         if(path==='/sn-lookup')return json(await jobs.sn(body));
         if(path==='/runs')return json(await jobs.production(body));
         if(path==='/deep-trace')return json(await jobs.trace(body));
@@ -40,9 +62,9 @@ export function createAgentFetch(open, {now=()=>new Date(), getJobs=()=>null}={}
     if (path === '/health') return json({agent_build:'Central API',agent_version:'0.5.23',
       mes_scheduler:{policy:SCHEDULER_POLICY},setup_complete:false});
     if (path === '/v2/capabilities') return json({schema:CANONICAL_SCHEMA,native_console:true,cursor:true,
-      revision:true,process_timeline:!!jobs,component_history:!!jobs,source_id:storage.sourceId});
-    if (path === '/config') return json({configured_lines:LINE_IDS,production_day_start:'07:00',timezone:'America/Sao_Paulo'});
-    if(path==='/3012/capability')return json({factory_validated:false,ames_start_date:null,status:'catalog_contract_pending'});
+      revision:true,exact_trace_targets:!!jobs,process_timeline:!!jobs,component_history:!!jobs,source_id:storage.sourceId});
+    if (path === '/config') return json(await getConfig());
+    if(path==='/3012/capability')return json({factory_validated:false,ames_start_date:(await getConfig()).ames_start_date||null,status:await jobs?.repairCapability()?'contract_reviewed':'catalog_contract_pending'});
     if(path==='/deep-trace/pending')return json({jobs:(await jobs?.list()||[]).filter(j=>j.kind==='deep_trace'&&['queued','running','cancelling'].includes(j.status)).map(({checkpoints,result,...job})=>job)});
     if (path === '/monitor') return json(await storage.localGet('setting','monitor') || {enabled:false});
     if(path==='/jobs')return json({jobs:(await jobs?.list()||[]).map(({checkpoints,result,...job})=>job)});

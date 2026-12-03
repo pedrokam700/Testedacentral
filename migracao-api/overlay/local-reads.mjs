@@ -65,7 +65,9 @@ export async function readLocal(db,path,args){
     const sn=args.get('sn'),line=args.get('line'),start=args.get('start_at'),end=args.get('end_at'),defect=args.get('defect_code');
     if(!sn&&!line&&!start)return {rows:[]};
     const revisions=line&&LINE_IDS.includes(line)?await db.list(line):await allVersions(db);
-    const rows=new Map();
+    const rows=new Map((await db.localList('repairs')).filter(row=>row.row_key && (!line||row.line===line) &&
+      (!sn||row.pcba_sn===sn) && (!start||String(row.defect_time||'')>=start) &&
+      (!end||String(row.defect_time||'')<end) && (!defect||row.defect_code===defect)).map(row=>[row.row_key,row]));
     for(const p of latestBySnapshot(revisions))for(const defect of p.datasets.defects){
       for(const row of defect.repair_evidence_3012||[]){
         if(row.row_key && (!sn||row.pcba_sn===sn) && (!start||String(row.defect_time||'')>=start) && (!end||String(row.defect_time||'')<end) &&

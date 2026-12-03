@@ -46,7 +46,11 @@ export function createMesIntegration(store, _remote, {changed=()=>{}}={}) {
       const pending=storage=openStorage(uid);
       void pending.then(db=>{
         if(storage!==pending)return;
-        jobs=createJobEngine(db,browserQuery);
+        jobs=createJobEngine(db,browserQuery,{updated(){
+          if(storage===pending && store.agent().status==='connected'){
+            void client.refresh().catch(()=>{});
+          }
+        }});
         setLocalTransport(api);
         jobs.start();
         return client.connect();

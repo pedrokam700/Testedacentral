@@ -38,3 +38,12 @@ Os contratos individuais de 3074, 2114 e 3022 já confirmados estão na prova de
 ## Próximo trabalho
 
 A primeira homologação usa uma janela já conhecida das três linhas. O botão **Salvar configuração das grades 3028** na extensão gera um recibo privado dos quatro proxies com método, paginação e campos do leitor, sem emitir consulta. Esse recibo inicia a verificação dos contratos faltantes de classificação, agrupamento e detalhe. Para aprovar os contratos, é preciso conferir uma requisição/resposta autorizada em cada grade. A evidência anterior do resumo permanece válida. O servidor MES interno recusou conexão deste ambiente. Com as rotas verificadas, ligar o leitor HTTP ao conector autenticado e usar `compare.mjs` com as três fontes na mesma observação para confrontar a projeção de laboratório com a v15 operacional. A instalação API deve ser exercitada com o perfil dedicado e com o app do laboratório, sem executar o atualizador Python.
+
+
+## Checkpoint de execução da edição API
+
+O trabalho publicado após `be1b977` migrou a Consulta por SN, a coleta rastreável de 3074/2114/3022, a projeção local 3012 sob contrato privado, a fila e o monitor. O IndexedDB conserva snapshots imutáveis, checkpoints, cache incremental, vínculos e nomes de operador comprovados. A interface nativa lê o histórico e as tabelas por um transporte JavaScript sem servidor Python. Há XLSX com revisões e backup criptografado com restauração transacional.
+
+As URLs reais, as credenciais e os contratos privados continuam fora da publicação. O binário portátil usa Node Windows x64 verificado, a porta 8876 e perfil dedicado. A aplicação recusa o Firebase operacional. A 3028 integral e a 3012 só fazem chamadas com contratos de leitura revisados fornecidos em build privado. O pacote público começa com o resumo e o inventário das quatro grades. As APIs confirmadas de 3074, 2114 e 3022 são selecionadas a partir do catálogo privado fixado.
+
+O ensaio Chromium percorreu o Console nativo, quatro grades com registros sintéticos, revisão e enriquecimento, histórico SN, cancelamento, leitura offline e backup. A fonte documental continua sendo o catálogo privado. A rede da fábrica e o SHA instalado não puderam ser verificados daqui. Veja [equivalência](EQUIVALENCIA.md) e [piloto único no posto](HOMOLOGACAO.md).

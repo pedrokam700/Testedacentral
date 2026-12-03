@@ -11,7 +11,7 @@ const archive=resolve(process.argv[3]);
 const output=join(here,'dist');
 const build=JSON.parse(await readFile(join(output,'api-build.json')));
 if(build.workingCopyModified)throw Error('Compile a partir de um commit limpo.');
-if(await readFile(join(output,'conector-api','approved-3028.mjs'),'utf8')!=='export const approved3028=null;\n')
+if(await readFile(join(output,'conector-api','approved-3028.mjs'),'utf8')!=='export const approved3028=null;\nexport const approved3012=null;\n')
   throw Error('O pacote de distribuição exige build sem contrato privado.');
 const expectedRuntime='1a86b01b32f129527aaf4226c334a8f75a0d318fd021c9f05112f3b8bac08c25';
 const binary=await readFile(join(runtime,'node.exe'));

@@ -46,3 +46,9 @@ test('rejects a confirmed clock outside the period and retains an unproven clock
   assert.throws(()=>qualifyProductionEvidence({...full(),detail:grid([late])},scope),/fora da janela/);
   assert.equal(qualifyProductionEvidence({...full(),detail:grid([{...late,timeZone:''}])},scope).grids.detail.length,1);
 });
+
+test('the summary never substitutes grouped quantities or reports a missing grade as zero',()=>{
+  const incomplete=full();
+  delete incomplete.grouped;
+  assert.throws(()=>qualifyProductionEvidence(incomplete,scope),/grouped/);
+});

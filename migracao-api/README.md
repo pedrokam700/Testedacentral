@@ -26,3 +26,6 @@ Com a tela nativa **3028** aberta, o botão **Salvar configuração das grades 3
 Use `01_ABRIR_CENTRAL_API.cmd` no ZIP de laboratório. O runtime acompanha o pacote. No Windows, `firebase.local.json` fica em `%LOCALAPPDATA%\Central-Trabalho-API`. O perfil Edge dedicado mantém o armazenamento da edição API entre versões. Veja [homologação e atualização](HOMOLOGACAO.md) e a [matriz de equivalência](EQUIVALENCIA.md).
 
 O build público não inclui contratos privados. Um build interno de bancada pode incluir um perfil 3028 conferido em `3028.local.json` com `schema` e `routes` para as quatro grades, usando `node build.mjs /caminho/do/clone --private-3028`. O perfil exige aprovação explícita por grade. A ferramenta de pacote público recusa esse build. Metadados observados no navegador não equivalem a contrato confirmado.
+
+
+O leitor interno da 3012 aceita `--private-3012` após revisão do contrato. O arquivo local fixa método, codificação, nomes de campos de SN e período, raiz, total e campos de paginação. O caminho é obtido do catálogo privado fixado. O pacote público recusa builds com esse contrato. Operadores da 3022 e autores da 3012 permanecem com suas funções e proveniências separadas.

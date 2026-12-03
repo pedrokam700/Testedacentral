@@ -23,6 +23,17 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
     const route=routes.get(grade);
     if(!route)throw Error('Grade 3028 desconhecida.');
     const {page,start,limit,...filters}=request;
+    const base=['lineId','dateFrom','dateTo','startTimeZone','endTimeZone','procstep'];
+    const isSummary=grade==='summary'||grade==='classification';
+    const fields=[...base,...(isSummary?['area','productionType']:['prodModel','orderId','workShift'])];
+    if(Object.keys(filters).some(key=>!fields.includes(key)) ||
+       !/^TAN1010[123]$/.test(filters.lineId) || !/^\d{8}$/.test(filters.dateFrom) || !/^\d{8}$/.test(filters.dateTo) ||
+       !/^(?:[01]\d|2[0-3])$/.test(filters.startTimeZone) || !/^(?:[01]\d|2[0-3])$/.test(filters.endTimeZone) ||
+       !Number.isSafeInteger(page)||page<1||page>250||!Number.isSafeInteger(limit)||limit<1||limit>250||
+       start!==(page-1)*limit || (isSummary
+         ? filters.area!=='TA'||filters.productionType!=='LC'||filters.procstep!=='1'
+         : filters.prodModel!==''||filters.orderId!==''||filters.workShift!=='ALL'||filters.procstep!==1))
+      throw Error('Parâmetros fora do escopo autorizado da 3028.');
     const body={...filters,[route.pageParam]:page,[route.startParam]:start,[route.limitParam]:limit};
     const url=new URL(route.path,origin);
     const query=new URLSearchParams(body);

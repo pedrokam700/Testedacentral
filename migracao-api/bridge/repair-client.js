@@ -1,0 +1,56 @@
+// The path comes from the pinned private A-MES catalog; methods, parameter
+// names and envelope require an independently reviewed private profile.
+async function readRepairs(profile,contract,scope){
+  const field=value=>typeof value==='string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(value);
+  const path=profile.paths.repairs;
+  const fields=contract?.fields;
+  if(contract?.approved!==true || !/^\/service\/[A-Za-z0-9_]+\.json$/.test(path||'') ||
+     !['GET','POST'].includes(contract.method) || !['query','form','json'].includes(contract.encoding) ||
+     (contract.method==='GET')!==(contract.encoding==='query') ||
+     ![contract.root,contract.total,contract.pageParam,contract.startParam,contract.limitParam,
+       fields?.sn,fields?.start_at,fields?.end_at].every(field) ||
+     !Number.isSafeInteger(contract.limit) || contract.limit<1 || contract.limit>250)
+    throw Error('Contrato HTTP 3012 ainda não confirmado.');
+  const keys=['sn','start_at','end_at','line','model','defect_code','repair_code','defect_type'];
+  if(!scope || !['sn','start_at','end_at'].every(key=>typeof scope[key]==='string' && scope[key]))
+    throw Error('A 3012 exige SN e janela explícitos.');
+  const payload={};
+  for(const key of keys)if(scope[key]){
+    if(!field(fields[key]) || typeof scope[key]!=='string' || scope[key].length>128)
+      throw Error('Filtro 3012 não autorizado: '+key);
+    payload[fields[key]]=scope[key];
+  }
+  const pageKeys=[contract.pageParam,contract.startParam,contract.limitParam];
+  if(new Set([...Object.keys(payload),...pageKeys]).size!==Object.keys(payload).length+3)
+    throw Error('Parâmetros 3012 colidem.');
+  const deadline=AbortSignal.timeout(26000);
+  const rows=[];
+  const witnessed=new Set();
+  let total;
+  for(let page=1;page<=100;page++){
+    const body={...payload,[contract.pageParam]:page,[contract.startParam]:(page-1)*contract.limit,
+      [contract.limitParam]:contract.limit};
+    const url=new URL('/asymes'+path,location.origin);
+    const query=new URLSearchParams(body);
+    const options={method:contract.method,credentials:'same-origin',cache:'no-store',redirect:'error',
+      signal:deadline,headers:{Accept:'application/json, text/plain'}};
+    if(contract.encoding==='query')url.search=query;
+    else if(contract.encoding==='form')options.body=query;
+    else {options.body=JSON.stringify(body);options.headers['Content-Type']='application/json; charset=UTF-8';}
+    const response=await fetch(url,options);
+    if(!response.ok)throw Error('3012 · HTTP '+response.status+'.');
+    const result=await response.json().catch(()=>null);
+    const count=result?.[contract.total];
+    const batch=result?.[contract.root]===null && count===0?[]:result?.[contract.root];
+    if(result?.success!==true || result.msgcode!=='CMN-0000' || !Number.isSafeInteger(count) || count<0 ||
+        total!==undefined && total!==count || !Array.isArray(batch) || batch.length>contract.limit ||
+        rows.length+batch.length>count)throw Error('Envelope ou paginação 3012 não comprovados.');
+    const signature=JSON.stringify(batch);
+    if(witnessed.has(signature))throw Error('A 3012 repetiu uma página.');
+    witnessed.add(signature);
+    rows.push(...batch);total=count;
+    if(rows.length===total)return {rows};
+    if(batch.length!==contract.limit)throw Error('A 3012 devolveu uma página incompleta.');
+  }
+  throw Error('Reduza a janela da 3012.');
+}

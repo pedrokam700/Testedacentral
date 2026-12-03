@@ -1,6 +1,6 @@
 import {inspect3028} from './inspect-3028.mjs';
 import {operations,gridNames} from './allowed.mjs';
-import {approved3028} from './approved-3028.mjs';
+import {approved3028,approved3012} from './approved-3028.mjs';
 
 const central='http://127.0.0.1:8876/Central-de-Controle-/';
 const settings=chrome.runtime.getURL('config.html');
@@ -29,9 +29,20 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     try {
       if (proof && message.operation==='capabilities') {
         const {profile}=await chrome.storage.local.get('profile');
-        return {configured:!!profile, production:profile && approved3028 ? approved3028.schema : null};
+        return {configured:!!profile, production:profile && approved3028 ? approved3028.schema : null,repairs:!!(profile?.paths?.repairs && approved3012)};
       }
-      if (proof && !operations.includes(message.operation) && message.operation!=='grid-3028') throw Error('Consulta não autorizada.');
+      if(proof && message.operation==='open-mes'){
+        const {profile}=await chrome.storage.local.get('profile');
+        if(!profile)throw Error('Configure o catálogo privado no conector API.');
+        const origin=new URL(profile.origin);
+        const tabs=await chrome.tabs.query({windowId:sender.tab.windowId,url:origin.protocol+'//'+origin.hostname+'/asymes/*'});
+        const tab=tabs.find(item=>item.url && new URL(item.url).origin===profile.origin &&
+          new URL(item.url).pathname==='/asymes/home');
+        if(tab)await chrome.tabs.update(tab.id,{active:true});
+        else await chrome.tabs.create({url:profile.origin+'/asymes/home',windowId:sender.tab.windowId});
+        return {ok:true};
+      }
+      if (proof && !operations.includes(message.operation) && message.operation!=='grid-3028' && !(message.operation==='repairs' && approved3012)) throw Error('Consulta não autorizada.');
       if (proof && message.operation==='grid-3028' &&
           (!approved3028 || !gridNames.includes(message.filters?.grade))) throw Error('Contratos integrais da 3028 pendentes.');
       const tab=await mesTab(proof?sender.tab.windowId:message.windowId);
@@ -42,7 +53,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       }
       try {
         return await chrome.tabs.sendMessage(tab.id,{type:'query-mes',operation:message.operation,
-          filters:message.filters,reviewed:message.operation==='grid-3028'?approved3028.routes:null},{frameId:0});
+          filters:message.filters,reviewed:message.operation==='grid-3028'?approved3028.routes:message.operation==='repairs'?approved3012:null},{frameId:0});
       } catch { throw Error('Recarregue a aba autenticada do A-MES para ativar o conector.'); }
     } finally {busy=false;}
   }
