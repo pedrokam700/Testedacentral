@@ -40,7 +40,7 @@ export function processContexts(occurrences,passages,line){
     if(repair)Object.assign(context,{repair_event_time:stamp(repair),
       repair_action:repair.repair_action||null,
       repair_class:/phone bat(?:tery)? cover/i.test(repair.repair_action||'')?'PHONE_BAT_COVER':null});
-    if(returning)Object.assign(context,{return_station_code:returning.operation_code,
+    if(returning && repair.repair_action)Object.assign(context,{return_station_code:returning.operation_code,
       return_operation_name:returning.operation_name,return_event_time:stamp(returning)});
     return [context];
   });

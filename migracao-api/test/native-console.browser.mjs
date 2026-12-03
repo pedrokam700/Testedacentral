@@ -126,16 +126,17 @@ try {
     const base={pcba_sn:'CASE-A',line,operation_name:'Montagem',operation_code:'A5101',hist_seq:'0',operator_id:'LAB-A'};
     const event=(hour,transaction,extra={})=>({...base,event_time:'2026-12-01T'+hour+':00:00-03:00',transaction,...extra});
     const source=[
-      event('07','END LOT'),event('08','END LOT',{operator_id:'BRM-LAB'}),event('10','REPAIR',{operation_code:'A6900'}),
+      event('07','END LOT'),event('08','END LOT',{operator_id:'BRM-LAB'}),event('10','REPAIR',{operation_code:'A6900',repair_action:'Main board repair'}),
       event('11','END LOT'),event('12','CHANGE CMF'),event('13','END LOT'),
       {...event('09','END LOT'),line:'TAN10102'}
     ];
     const defect={pcba_sn:'CASE-A',defect_key:'case-1',defect_code:'LAB',defect_time:'2026-12-01T09:00:00-03:00'};
     const [context]=processContexts([defect],source,line);
     const [unbounded]=processContexts([defect],source.filter(row=>row.transaction!=='CHANGE CMF'),line);
+    const [unclassified]=processContexts([defect],source.map(row=>({...row,repair_action:null})),line);
     return {windows,receipt,repeat,persisted,unclockedRejected,previous:context.previous_event_time,
       returned:context.return_event_time,claimedGeneration:context.production_event_time??null,
-      unbounded:unbounded.return_event_time??null};
+      unbounded:unbounded.return_event_time??null,unclassified:unclassified.return_event_time??null};
   });
   assert.equal(processCheck.windows.length,2);
   assert.equal(processCheck.windows[0].end_at,'2026-12-08T06:59:59');
@@ -146,6 +147,7 @@ try {
   assert.equal(processCheck.returned,'2026-12-01T11:00:00-03:00');
   assert.equal(processCheck.claimedGeneration,null);
   assert.equal(processCheck.unbounded,null);
+  assert.equal(processCheck.unclassified,null);
   const expected=await page.evaluate(()=>window.caseData.views);
   assert.equal(expected.length,9);
   for (const id of expected) {
