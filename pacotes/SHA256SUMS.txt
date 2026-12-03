@@ -1,1 +1,1 @@
-3bc1d38c01dfe4875832ec4f4553ede9f62c5cd059b09a727c07ca6f7c8082d0  pacotes/Central-API-Windows-x64.zip
+929612b09ca1637176acd0f8dc33f8d9c4e7203649b0a5bfe2185ed4fd17ac0c  pacotes/Central-API-Windows-x64.zip
