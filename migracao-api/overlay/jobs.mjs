@@ -4,6 +4,7 @@ import {createSnInvestigator} from './sn-investigation.mjs';
 import {createProductionCollector} from './production-capture.mjs';
 import {readingPeriod} from '../data/reading-period.mjs';
 import {LINE_IDS} from '../data/contract.mjs';
+import {collectionScope} from '../data/agent-contract.mjs';
 
 const live=['queued','running','cancelling'];
 const time=()=>new Date().toISOString();
@@ -42,6 +43,39 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       ? readingPeriod('custom',{start:body.start_at,end:body.end_at})
       : readingPeriod(body.preset==='today'?'today':'previous',{now:clock()});
     return {lines,start:period.start,end:period.end,mode:body.preset};
+  }
+  async function historicalRepairs(job,line,defects,links,{checkpoint,signal}){
+    const current=[...new Set(defects.map(row=>row.pcba_sn))].filter(exactSn);
+    const keys=new Set(defects.map(row=>row.defect_key));
+    const bound=links.filter(row=>keys.has(row.current_defect_key));
+    const historical=[...new Set(bound.flatMap(row=>row.previous_pcbas||[]))]
+      .filter(sn=>exactSn(sn)&&!current.includes(sn));
+    const targets=[...current,...historical];
+    const {start_at,end_at}=job.scope.repair_period;
+    const attempted=targets.slice(0,40);
+    const result={status:'partial',target_count:targets.length,current_target_count:current.length,
+      historical_target_count:historical.length,window_start:start_at,window_end:end_at,
+      completed:0,records_count:0,omitted:targets.length-attempted.length,failed:[],
+      warning:'Cobertura da janela 3012 depende de validação no MES.'};
+    for(const sn of attempted){
+      await change(job.id,{stage:'3012',stage_progress:{3012:{current:result.completed,total:targets.length,line,detail:sn}}});
+      try{
+        const scope={sn,start_at,end_at};
+        const key=JSON.stringify(['repair-3012',scope]);
+        const rows=await checkpoint(key,async()=>projectRepairs((await query('repairs',scope,{signal})).rows,scope));
+        for(const row of rows)await db.localPut('repairs',row.row_key,row);
+        result.completed++;
+        result.records_count+=rows.length;
+      }catch(error){
+        signal.throwIfAborted();
+        result.failed.push({sn,error:String(error.message).slice(0,150)});
+        if(result.failed.length>=2){
+          result.omitted=targets.length-result.completed-result.failed.length;
+          break;
+        }
+      }
+    }
+    return result;
   }
   async function execute(job,signal){
     const id=job.id;
@@ -83,21 +117,52 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
     }
     if(job.kind==='deep_trace'){
       const snapshots={...job.result?.snapshot_ids};
-      const warnings=[];
+      const deep_trace={...job.result?.deep_trace};
+      const stages={...job.result?.stages};
+      const warnings=[...(job.result?.warnings||[])];
       for(const [line,target] of Object.entries(job.scope.targets)){
         if(snapshots[line])continue;
         await guard();
-        const base=(await db.list(line)).find(p=>String(p.snapshot_id)===String(target.snapshot_id));
+        const versions=(await db.list(line)).filter(p=>String(p.snapshot_id)===String(target.snapshot_id));
+        const resumed=versions.find(p=>p.api_trace?.job_id===id&&p.api_trace?.base_hash===target.content_hash);
+        const base=resumed?versions.find(p=>p.snapshot_revision===target.snapshot_revision):versions[0];
         if(!base || base.content_hash!==target.content_hash || base.snapshot_revision!==target.snapshot_revision)
           throw Error('A extração '+line+' mudou. Reabra a revisão.');
-        const trace=await readTrace(base,job.scope.trace_mode,{checkpoint,signal});
-        warnings.push(...trace.warnings);
-        await guard();
-        const saved=await db.saveTrace(target,trace);
+        const {defect_codes,max_failures,max_pcbas}=job.scope;
+        const boards=new Set();
+        const defects=base.datasets.defects.filter(row=>{
+          if(defect_codes?.length&&!defect_codes.includes(row.defect_code))return false;
+          if(max_pcbas&&!boards.has(row.pcba_sn)&&boards.size>=max_pcbas)return false;
+          boards.add(row.pcba_sn);
+          return true;
+        }).slice(0,max_failures||undefined);
+        const report={scope:{records:defects.length,unique_pcbas:new Set(defects.map(row=>row.pcba_sn)).size}};
+        deep_trace[line]=report;
+        let saved=base;
+        if(resumed){
+          saved=resumed;
+          warnings.push(...(resumed.api_trace.warnings||[]));
+          Object.assign(stages,resumed.api_trace.stages);
+        }else if(job.scope.trace_mode!=='history_only'){
+          const trace=await readTrace(base,job.scope.trace_mode,{checkpoint,signal,defects});
+          warnings.push(...trace.warnings);
+          await guard();
+          const lineStages=Object.fromEntries([['materials','3074'],['debug','2114'],['process','3022']]
+            .filter(([source])=>trace.sources.includes(source)).map(([,view])=>[view,'partial']));
+          Object.assign(stages,lineStages);
+          if(lineStages['3022'])report['3022']={status:'partial',events:trace.rows.process_timeline.length};
+          saved=await db.saveTrace(target,{...trace,jobId:id,stages:lineStages});
+        }
+        if(job.scope.repair_period){
+          if(job.scope.trace_mode==='history_only' && !base.source_coverage?.['3074']&&!base.source_coverage?.['2114'])
+            throw Error('Execute a coleta de Reuso para selecionar o histórico 3012 nesta revisão.');
+          report['3012']=await historicalRepairs(job,line,defects,saved.datasets.material_reuse,{checkpoint,signal});
+          stages['3012']='partial';
+        }
         snapshots[line]=saved.snapshot_id;
-        await change(id,{result:{snapshot_ids:snapshots,warnings},partial_refresh:Object.keys(snapshots).length});
+        await change(id,{result:{snapshot_ids:snapshots,warnings,deep_trace,stages},partial_refresh:Object.keys(snapshots).length});
       }
-      return {result:{snapshot_ids:snapshots,warnings,trace_mode:job.scope.trace_mode}};
+      return {result:{snapshot_ids:snapshots,warnings,deep_trace,stages,trace_mode:job.scope.trace_mode}};
     }
     const schema=await configuredProduction(signal);
     const collect=createProductionCollector(async(grade,params,options)=>{
@@ -213,15 +278,27 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       catch{return false;}
     },
     async trace(body){
-      if(!['full','reuse_only','process_only'].includes(body.trace_mode))throw Error('Modo de rastreabilidade API indisponível.');
-      if(body.include_3012)throw Error('Contrato HTTP da 3012 pendente. Selecione o modo sem consulta histórica 3012.');
+      if(!['full','reuse_only','process_only','history_only'].includes(body.trace_mode))throw Error('Modo de rastreabilidade API indisponível.');
+      const include_3012=body.trace_mode==='history_only'||(body.trace_mode!=='process_only'&&body.include_3012===true);
+      let repair_period;
+      if(include_3012){
+        if(!(await inspect({signal:session.signal})).repairs)throw Error('Contrato HTTP da 3012 pendente.');
+        const start=(await db.localGet('setting','config'))?.ames_start_date;
+        const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(clock());
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(start||'')||start>today)throw Error('Configure a data inicial da 3012 antes de consultar o histórico.');
+        repair_period={start_at:start+'T00:00',end_at:today+'T23:59'};
+      }
       const targets=Object.fromEntries(Object.entries(body.snapshot_targets||{}).map(([line,target])=>{
         if(!LINE_IDS.includes(line) || target.source_id!==db.sourceId || !target.content_hash ||
            !Number.isSafeInteger(target.snapshot_revision))throw Error('Extração local imutável obrigatória.');
         return [line,{...target,line_id:line}];
       }));
       if(!Object.keys(targets).length)throw Error('Selecione uma extração API.');
-      return submit('deep_trace',{trace_mode:body.trace_mode,targets},body.request_id);
+      const {defect_codes,max_failures,max_pcbas}=collectionScope({
+        ...body,lines:Object.keys(targets),performance:body.performance||'balanced',
+        max_failures:body.max_failures??0,max_pcbas:body.max_pcbas??0
+      });
+      return submit('deep_trace',{trace_mode:body.trace_mode,targets,include_3012,repair_period,defect_codes,max_failures,max_pcbas},body.request_id);
     },
     async production(body){
       if(body.preset==='retry_pending'){

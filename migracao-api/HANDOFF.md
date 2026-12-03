@@ -1,49 +1,29 @@
 # Handoff · 03/12/2026
 
-## Base e procedência
+## Repositórios e base
 
-- O primeiro checkpoint usou `c501ea5bed85c11c91e7beb615a307df17195beb`, SHA de produto do pacote qualificado em laboratório. As regressões e a instalação de laboratório estão na Issue #99. A homologação física está pendente. [PR #98](https://github.com/pedrokam700/Central-de-Controle-/pull/98) · [Issue #99](https://github.com/pedrokam700/Central-de-Controle-/issues/99)
-- O anexo AMES (15).zip excede 32 MiB. O GitHub retornou metadados e digest do artefato 15635229974 e o download do artefato retornou HTTP 403. O build foi reconstruído do SHA Git com a receita canônica. A equivalência binária com o anexo e o SHA instalado no posto continuam abertos.
-- O HEAD da PR #98 avançou durante o trabalho para `4da4e971`. O diff acrescenta 46 linhas em um teste de reprodução do Dashboard de reuso. O código do produto segue igual ao SHA qualificado.
-- Base de trabalho atual `a07c5e260655c7c1a5fe070598cfb7d549b798c0`, com cinco gates sintéticos concluídos e artefato 15645015233 vinculado à execução Windows. Incorpora correções de nomes/duplicidade no Dashboard de reuso e preserva a resolução anterior nas demais telas. O SHA do anexo e a instalação do posto permanecem sem confirmação. [Qualificação Windows](https://github.com/pedrokam700/Central-de-Controle-/actions/runs/46949379288)
-- A última release principal aponta para `b283b176`. O trabalho pós-release da PR #98 inclui histórico de componentes, paginação 3028 integral, recuperação de extrações, retomada por evidência, reuso, campos técnicos e projeção canônica v15.
-- A migração integral está na [PR #1 do Testedacentral](https://github.com/pedrokam700/Testedacentral/pull/1). O primeiro checkpoint publicado foi `a21f42558fccccff6783aaa97ba1cc43b3f9abe0`. A coleta e persistência 3028 de laboratório entraram em `0fd02b458fbc6abcc98ccbb898a3b706d60ae950`. O manifesto `dist/api-build.json` registra o SHA da base, o commit API, a presença de alterações locais e a política de publicação.
+- O desenvolvimento segue na PR de rascunho e na branch `api/migracao-integral` de `pedrokam700/Testedacentral`. A distribuição fica em `api/pacote-windows`. [PR #1](https://github.com/pedrokam700/Testedacentral/pull/1)
+- A base completa da Central vem de `a07c5e260655c7c1a5fe070598cfb7d549b798c0`, com cinco gates sintéticos concluídos. O build recompõe o código e os módulos pelo Git e grava a base e o commit API em `dist/api-build.json`. O ZIP AMES (15) ultrapassou o limite de transferência de 32 MiB. O artefato 15645015233 apareceu na execução qualificada, mas o download retornou HTTP 403. A correspondência exata com o ZIP e o SHA instalado no posto seguem abertas. [Base qualificada em Windows](https://github.com/pedrokam700/Central-de-Controle-/actions/runs/46949379288)
+- O catálogo privado MES-MULTIOPPO foi consultado no SHA `f846e63482fff8ccbfb7c90dbe44074de56ab125`. Ele reúne 124 entradas, com quatro testes HTTP autenticados e uma captura com requisição e resposta. Rotas, formatos internos, senhas e amostras operacionais ficam no canal privado.
 
-## Fronteiras do agente
+## Mapa de responsabilidades
 
-| Responsabilidade | Código na base | Estado da migração |
+| Responsabilidade | Implementação anterior | Chegada na edição API |
 | --- | --- | --- |
-| Transporte da interface e estados de jobs | `ames/agent-client.mjs`, `ames/data/agent-contract.mjs`, `ames/integration-session.mjs` | O cliente original recebe um transporte isolado para revisões e histórico. Jobs, comandos e agendamento aguardam o motor integral. |
-| Coleta, sessão, paginação e recuperação | `ames/agent/agent.py`, `comment_provenance_3028.py`, `mes_scheduler.py`, adaptadores da pasta agent e `ames/factory-engine/` | Resumo 3028 consulta a sessão por API e grava recibo parcial. O coletor HTTP das quatro grades foi exercitado com contratos e respostas sintéticos, incluindo releitura reversa, cancelamento, filtros e paginação. |
-| Identidade, multiplicidade, enriquecimento e cache | `ames/agent/canonical.py`, `store.py`, motor de rastreabilidade e enriquecimento | Suporte a revisões imutáveis e histórico pela interface existente. A projeção da 3028 e a persistência transacional foram testadas com multiplicidade, retificação, remoção e reaparecimento. A equivalência com dados nativos e os checkpoints/cache por componente aguardam as fontes completas. |
-| Regras de negócio e apresentação | `ames/data/`, `console-*`, controladores de período, módulos de reuso/processo/CORA | Reutilizados do mesmo SHA. Preservam a comparação de falha relativa à ocorrência atual. Validar a equivalência quando alimentados com a nova coleta. |
-| Publicação e histórico compartilhado | `ames/sync.mjs`, `firebase-sync.mjs`, `history-source.mjs` | A-MES local apenas durante o piloto. O histórico nativo recebe revisões do armazenamento API. |
-| Serviços locais, exportações, diagnóstico, backup e rede | `agent.py`, `agent_entry.py`, `engine_bridge.py`, módulos Windows e scripts de distribuição | O servidor estático e a origem API são independentes. Exportação dos dados API, recuperação, integridade em volume e backups precisam de implementação. Não há uso do guardian ou do banco Python. |
-| Central do Dia, administração, atividades e CORA | `index.html`, `app.js`, `core/`, SDKs vendorizados | Código completo reaproveitado. A configuração exige Firebase experimental. Os módulos autenticados e o mobile aguardam regressão integrada com o projeto de teste. |
+| Transporte, sessão, jobs e monitor | `ames/agent-client.mjs`, `ames/integration-session.mjs`, agente e scheduler Python | Extensão e sessão MES na mesma origem. O cliente nativo recebe respostas no contrato local. Fila, cancelamento, retomada, monitor com a Central aberta e intervalo mínimo de cinco minutos. |
+| Coleta 3028 | `agent.py`, `comment_provenance_3028.py`, `ames/factory-engine/` | O coletor exercita quatro grades, releitura reversa, paginação, comparação de escopo e persistência por linha e janela. O ZIP público libera o resumo e o inventário. Classificação, agrupamento e detalhe precisam de contratos revisados. |
+| SN, reuso e processo | Motor de rastreabilidade, `engine_bridge.py`, coletores e `process_r11` | Consulta por SN, histórico por código exato, checkpoints e cache de fontes, vínculos no relógio da falha e revisões de rastreabilidade. A 2114 mantém a sequência, sem usar o relógio da 3022 como evidência da hora da falha. |
+| Reparos e técnicos | `ames_3012_live.py`, `repair_3012.py`, `trace_3012_enrichment.py` | Consulta isolada por SN e etapa histórica da PCBA atual e anteriores na revisão. O componente usa a autoria explícita quando disponível. O programa guarda candidatos de reparo locais, mantendo autoria da 3012 e operadores da 3022 com fontes distintas. O fluxo aguarda contrato físico para uso fora de laboratório. |
+| Canônico, leituras locais e revisões | `canonical.py`, `store.py`, `history-source.mjs` | IndexedDB com identidade da conta, multiplicidade de ocorrências, retificação, desaparecimento, reaparecimento, histórico por linha e proveniência. O cliente nativo lê as revisões. |
+| Busca, exportação, backup e restauração | `store.py`, `agent.py`, módulos Windows e geradores de planilhas | CORA busca evidência em várias fontes da linha escolhida. Tem XLSX de datasets canônicos, leitura offline da base e backup criptografado com restauração transacional. Paridade de planilhas, diagnóstico, importadores legados e escala real seguem abertos. |
+| Interface, atividades, administração e publicação | `index.html`, `app.js`, módulos do Console, `sync.mjs`, módulos Firebase | Código completo preservado como base. Firebase exige projeto experimental. O serviço portátil mantém Edge, porta e diretório próprios. A publicação de registros A-MES permanece desabilitada durante o piloto. |
 
-## Evidência de API
+## Testes e evidência
 
-O catálogo privado conferido mantém 124 rotas, com 4 testes HTTP autenticados, 1 captura de requisição/resposta, 118 endereços e 1 formulário. A revisão é `f846e634`. O resumo da 3028 tem evidência adicional de tráfego obtida no posto para as três linhas consolidadas. A classificação tem URL observada. Agrupamento e detalhe são selecionados pelos componentes ExtJS no coletor atual. Seus contratos HTTP e o comportamento por linha ainda precisam de evidência. O validador de quatro grades exige releitura estável e preserva unidades defeituosas, agrupamento, ocorrências e PCBAs como contadores separados.
+- 11 testes unitários da migração passaram. As duas rodadas de regressão focada da base passaram com 106 e 71 testes, totalizando 177.
+- O Chromium abriu nove telas, verificou a rejeição do Firebase operacional e testou IndexedDB, histórico offline, quatro grades sintéticas, retificação, reaparecimento, fila SN, reuso, processo, retomada após gravação canônica, histórico 3012 independente, CORA por linha e backup/restauração.
+- O piloto usa uma janela conhecida das três linhas, com autenticação legítima e Firebase de teste. A evidência física precisa confirmar os contratos das três grades restantes, o formato integral da 3012, a instalação corporativa, a coexistência, a paridade de reuso e comentários AT e a escala do histórico. [Procedimento consolidado](HOMOLOGACAO.md) · [Matriz atual](EQUIVALENCIA.md)
 
-Os contratos individuais de 3074, 2114 e 3022 já confirmados estão na prova de conceito. A integração deles ao processamento canônico e a 3012 continuam pendentes. A 3006 só deve entrar após prova de equivalência e limites.
+## Ponto de retomada
 
-## Critérios verificados
-
-- Build completo do SHA fixado e cliente nativo com nove telas montadas no Chromium.
-- Reabertura do IndexedDB, identidade separada por conta, revisões imutáveis, histórico nativo e recibo de resumo sintético.
-- Bloqueio da inicialização autenticada sem ambiente de teste.
-- Dez testes unitários da migração e 106 regressões focadas no SHA da base atual aprovados. O ensaio de navegador usa IndexedDB do Chromium e carrega todas as nove visualizações.
-- A extensão corporativa, Firebase experimental autenticado, sessão real do A-MES, coexistência física, cache offline após reiniciar o posto e equivalência funcional ainda não foram homologados.
-
-## Próximo trabalho
-
-A primeira homologação usa uma janela já conhecida das três linhas. O botão **Salvar configuração das grades 3028** na extensão gera um recibo privado dos quatro proxies com método, paginação e campos do leitor, sem emitir consulta. Esse recibo inicia a verificação dos contratos faltantes de classificação, agrupamento e detalhe. Para aprovar os contratos, é preciso conferir uma requisição/resposta autorizada em cada grade. A evidência anterior do resumo permanece válida. O servidor MES interno recusou conexão deste ambiente. Com as rotas verificadas, ligar o leitor HTTP ao conector autenticado e usar `compare.mjs` com as três fontes na mesma observação para confrontar a projeção de laboratório com a v15 operacional. A instalação API deve ser exercitada com o perfil dedicado e com o app do laboratório, sem executar o atualizador Python.
-
-
-## Checkpoint de execução da edição API
-
-O trabalho publicado após `be1b977` migrou a Consulta por SN, a coleta rastreável de 3074/2114/3022, a projeção local 3012 sob contrato privado, a fila e o monitor. O IndexedDB conserva snapshots imutáveis, checkpoints, cache incremental, vínculos e nomes de operador comprovados. A interface nativa lê o histórico e as tabelas por um transporte JavaScript sem servidor Python. Há XLSX com revisões e backup criptografado com restauração transacional.
-
-As URLs reais, as credenciais e os contratos privados continuam fora da publicação. O binário portátil usa Node Windows x64 verificado, a porta 8876 e perfil dedicado. A aplicação recusa o Firebase operacional. A 3028 integral e a 3012 só fazem chamadas com contratos de leitura revisados fornecidos em build privado. O pacote público começa com o resumo e o inventário das quatro grades. As APIs confirmadas de 3074, 2114 e 3022 são selecionadas a partir do catálogo privado fixado.
-
-O ensaio Chromium percorreu o Console nativo, quatro grades com registros sintéticos, revisão e enriquecimento, histórico SN, cancelamento, leitura offline e backup. A fonte documental continua sendo o catálogo privado. A rede da fábrica e o SHA instalado não puderam ser verificados daqui. Veja [equivalência](EQUIVALENCIA.md) e [piloto único no posto](HOMOLOGACAO.md).
+O trabalho após o checkpoint anterior `be1b977` acrescentou a execução local, o conector das fontes confirmadas e o runtime portátil. Próxima verificação externa é o piloto do procedimento acima. Para reproduzir a validação de laboratório, consulte os comandos no README. A rede do MES real e o ambiente Firebase de teste continuam indisponíveis nesta sessão. [Comandos](README.md) · [Decisão A](ADR-001.md)

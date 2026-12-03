@@ -162,11 +162,14 @@ try {
   const operation=await page.evaluate(async()=>{
     const {createJobEngine}=await import('./ames/api-migration/jobs.mjs');
     const {openStorage}=await import('./ames/api-migration/storage.mjs');
+    const {readLocal}=await import('./ames/api-migration/local-reads.mjs');
     const db=await openStorage('portable-job-lab');
     const scopes=[];
+    const readOps=[];
     const grades=['summary','classification','grouped','detail'];
     const schema=Object.fromEntries(grades.map(grade=>[grade,{approved:true,limit:10,lineField:'lineId'}]));
     const reads=async(op,filters)=>{
+      readOps.push(op);
       if(op==='capabilities')return {configured:true,production:schema,repairs:true};
       if(op==='grid-3028'){
         const {grade,params}=filters;
@@ -183,7 +186,7 @@ try {
         return {rows:filters.sn==='TRACE-PCBA'?[current]:[current,prior,{...prior,matId:'DIFFERENT-PART',autCmf2:'NO-MATCH'}]};
       }
       if(op==='repairs')return {rows:[{lotId:filters.sn,defectEntryTime:'2024-01-01T10:00:00-03:00',
-        defectCode:'F-REPAIR',repairUser:'USER-TRACE',repairComment:'Comentário sintético',repairTime:'2024-01-01T11:00:00-03:00'}]};
+        lineId:'TAN10103',defectCode:'F-REPAIR',repairUser:'USER-TRACE',repairComment:'Comentário sintético',repairTime:'2024-01-01T11:00:00-03:00'}]};
       if(op==='shifts')return {rows:[{key1:'SHIFT'}]};
       if(op==='debug')return {rows:[{lotId:filters.sn,defectHistSeq:8,defectCode:'F-OLD'}]};
       if(op==='process')return {rows:[{lotId:filters.sn,histSeq:1,workingOperCode:'TST',tranTime:'20240101090200'}]};
@@ -204,8 +207,28 @@ try {
       await engine.production({...body,request_id:'repeat'});
       await engine.runAvailable();
       const originalTrace=await engine.lookup('trace');
+      const callsBeforeResume=readOps.length;
+      await db.localUpdate('job','trace',old=>({...old,status:'running',result:undefined}));
+      await engine.runAvailable();
+      const resumedWithoutReads=readOps.length===callsBeforeResume && (await engine.lookup('trace')).status==='done';
       await engine.repairs({sn:'TRACE-PCBA',start_at:'2024-01-01T07:00',end_at:'2024-01-02T07:00',request_id:'repair'});
       await engine.runAvailable();
+      await db.localPut('setting','config',{ames_start_date:'2023-12-01'});
+      readOps.length=0;
+      await engine.trace({request_id:'history-3012',trace_mode:'history_only',snapshot_targets:{
+        TAN10103:{source_id:db.sourceId,snapshot_id:future.snapshot_id,snapshot_revision:future.snapshot_revision,content_hash:future.content_hash}
+      }});
+      await engine.runAvailable();
+      const repairReport=(await engine.lookup('history-3012')).result.deep_trace.TAN10103['3012'];
+      const independentRepair=readOps.every(op=>op==='capabilities'||op==='repairs');
+      const search=async(line,q)=>(await readLocal(db,'/cora/search',new URLSearchParams({line,q}))).results;
+      const componentKnowledge=(await search('TAN10103','TRACE-MATERIAL TRACE-CODE'))[0];
+      const otherLineKnowledge=await search('TAN10102','TRACE-MATERIAL');
+      const repairKnowledge=(await search('TAN10103','F-REPAIR Comentário'))[0];
+      const local=await readLocal(db,'/local/sn',new URLSearchParams({sn:'TRACE-OLD-BOARD'}));
+      const atBoundary=await readLocal(db,'/3012/history',new URLSearchParams({
+        sn:'TRACE-OLD-BOARD',start_at:'2024-01-01',end_at:'2024-01-01T13:00Z'
+      }));
       const {projectRepairs}=await import('./ames/api-migration/repairs.mjs');
       let rejectedScope=false;try{
         await projectRepairs([{lotId:'OTHER-SN',defectTime:'2024-01-01T10:00:00-03:00'}],
@@ -222,12 +245,17 @@ try {
         process:future.datasets.process_timeline[0]?.event_time,
         status:originalTrace.status,cancelled:(await engine.lookup('queued')).status,
         rejectedScope,repairComment:repairs[0]?.repair_comment,repairAuthor:repairs[0]?.repair_user,
-        repairName:repairs[0]?.repair_user_name};
+        repairName:repairs[0]?.repair_user_name,
+        independentRepair,resumedWithoutReads,repairBoards:repairReport.completed,repairCoverage:repairReport.status,
+        componentKnowledge:componentKnowledge?.source,otherLineKnowledge:otherLineKnowledge.length,
+        repairKnowledge:repairKnowledge?.source,localRepairs:local.repair_3012.length,excludedBoundary:atBoundary.rows.length};
     } finally {engine.stop();db.close();}
   });
   assert.deepEqual(operation,{grades:16,saved:2,stableId:true,matches:['TRACE-OLD-BOARD'],
     historicalTime:null,process:'2024-01-01T09:02:00',status:'done',cancelled:'cancelled',
-    rejectedScope:true,repairComment:'Comentário sintético',repairAuthor:'USER-TRACE',repairName:null});
+    rejectedScope:true,repairComment:'Comentário sintético',repairAuthor:'USER-TRACE',repairName:null,
+    independentRepair:true,resumedWithoutReads:true,repairBoards:2,repairCoverage:'partial',componentKnowledge:'3074 · vínculo',
+    otherLineKnowledge:0,repairKnowledge:'3012 · registro de reparo',localRepairs:1,excludedBoundary:0});
   await context.setOffline(true);
   assert.equal(await page.evaluate(async()=>{
     const r=await window.caseData.integration.client.savedSnHistory({sn:'TEST-BOARD'});

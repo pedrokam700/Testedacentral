@@ -1,6 +1,7 @@
 import {LINE_IDS} from '../data/contract.mjs';
 import {DATASETS} from '../data/canonical.mjs';
 import {SOURCE_STATE} from '../data/source-provenance.mjs';
+import {repairClock} from './repairs.mjs';
 
 export async function allVersions(db){
   return (await Promise.all(LINE_IDS.map(line=>db.list(line)))).flat();
@@ -40,6 +41,62 @@ function latestBySnapshot(versions){
   });
 }
 
+function repairRows(stored,revisions,args){
+  const sn=args.get('sn'),line=args.get('line'),defect=args.get('defect_code');
+  const boundary=value=>repairClock(/^\d{4}-\d{2}-\d{2}$/.test(value||'')?value+'T00:00':value);
+  const start=boundary(args.get('start_at')),end=boundary(args.get('end_at'));
+  if(args.has('start_at')&&!start || args.has('end_at')&&!end)return [];
+  const attached=revisions.flatMap(p=>p.datasets.defects.flatMap(row=>
+    (row.repair_evidence_3012||[]).map(repair=>({...repair,line:repair.line||p.line_id}))));
+  const rows=new Map();
+  for(const row of [...attached,...stored]){
+    const clock=repairClock(row.defect_time);
+    if(!row.row_key || sn && row.pcba_sn!==sn || line && row.line!==line || defect && row.defect_code!==defect ||
+       start && (!clock||clock<start) || end && (!clock||clock>=end))continue;
+    rows.set(row.row_key,row);
+  }
+  return [...rows.values()].sort((a,b)=>(repairClock(b.defect_time)||'').localeCompare(repairClock(a.defect_time)||''));
+}
+
+function knowledge(snapshots,repairs,query){
+  const terms=str(query).toLocaleLowerCase('pt-BR').split(/\s+/).filter(Boolean);
+  if(!terms.length)return [];
+  const results=[];
+  const add=(kind,source,line,row,fields)=>{
+    const text=fields.filter(value=>value!==null && value!==undefined && value!=='').join(' · ');
+    const searchable=text.toLocaleLowerCase('pt-BR');
+    if(terms.every(term=>searchable.includes(term)))results.push({
+      kind,source,line,text,pcba_sn:row.pcba_sn||row.current_pcba_sn||null,
+      item_sn:row.item_sn||row.material_sn||null,defect_code:row.defect_code||null
+    });
+  };
+  for(const {line_id:line,datasets,summary} of snapshots){
+    for(const r of datasets.defects)add('fact','3028 · detalhe',line,r,[
+      r.pcba_sn,r.product,r.defect_code,r.defect_desc,r.defect_time,r.repair_comment
+    ]);
+    for(const r of datasets.material_reuse)add('correlation','3074 · vínculo',line,r,[
+      r.item_sn,r.part_number,r.item_type,r.current_pcba_sn,...(r.previous_pcbas||[])
+    ]);
+    for(const r of datasets.pcba_history)add('fact','2114 · sequência',line,r,[
+      r.pcba_sn,r.hist_seq,r.defect_code,r.defect_desc,r.repair_status
+    ]);
+    for(const r of datasets.history_contexts)add('correlation','2114 · contexto',line,r,[
+      r.current_pcba,r.historical_pcba,r.defect_code,r.defect_desc,r.context_kind,r.material_sn
+    ]);
+    for(const r of datasets.process_timeline)add('fact','3022 · passagem',line,r,[
+      r.pcba_sn,r.event_time,r.station,r.operation_code,r.operation_name,r.operator_id,r.operator_name
+    ]);
+    add('fact','3028 · métrica',line,{},[
+      'FPY',line,summary.fpy,summary.quantity,summary.period.start_at
+    ]);
+    if(results.length>=30)break;
+  }
+  for(const r of repairs)add('fact','3012 · registro de reparo',r.line,r,[
+    r.pcba_sn,r.product_model,r.defect_code,r.defect_desc,r.defect_time,r.repair_code,r.repair_time,r.repair_comment
+  ]);
+  return results.slice(0,30);
+}
+
 export async function readLocal(db,path,args){
   const line=args.get('line');
   if(path==='/saved-sn-history')return savedSn(db,args);
@@ -56,25 +113,17 @@ export async function readLocal(db,path,args){
     const process=[...(saved?.trace_3022?.process_passages||[]),...of('process_timeline')].slice(0,take);
     const history=[...(saved?.api_evidence?.debug||[]),...of('pcba_history')].slice(0,take);
     const materials=of('material_reuse');
+    const repairs=repairRows(await db.localList('repairs'),revisions,new URLSearchParams({sn})).slice(0,take);
     return {query_sn:sn,detected_type:saved?.detected_type || (defects.length?'PCBA':null),
-      defects,pcba_history:history,material_reuse:materials,process_events:process,repair_3012:[],
+      defects,pcba_history:history,material_reuse:materials,process_events:process,repair_3012:repairs,
       database_meta:{origin:'LOCAL_API',snapshots:revisions.length},coverage:{
-        3028:defects.length>0,2114:history.length>0,3022:process.length>0,3074:materials.length>0},summary:{}};
+        3028:defects.length>0,2114:history.length>0,3022:process.length>0,3074:materials.length>0,3012:repairs.length>0},summary:{}};
   }
   if(path==='/3012/history'){
-    const sn=args.get('sn'),line=args.get('line'),start=args.get('start_at'),end=args.get('end_at'),defect=args.get('defect_code');
-    if(!sn&&!line&&!start)return {rows:[]};
+    if(!args.get('sn')&&!line&&!args.get('start_at'))return {rows:[]};
     const revisions=line&&LINE_IDS.includes(line)?await db.list(line):await allVersions(db);
-    const rows=new Map((await db.localList('repairs')).filter(row=>row.row_key && (!line||row.line===line) &&
-      (!sn||row.pcba_sn===sn) && (!start||String(row.defect_time||'')>=start) &&
-      (!end||String(row.defect_time||'')<end) && (!defect||row.defect_code===defect)).map(row=>[row.row_key,row]));
-    for(const p of latestBySnapshot(revisions))for(const defect of p.datasets.defects){
-      for(const row of defect.repair_evidence_3012||[]){
-        if(row.row_key && (!sn||row.pcba_sn===sn) && (!start||String(row.defect_time||'')>=start) && (!end||String(row.defect_time||'')<end) &&
-           (!defect||row.defect_code===defect))rows.set(row.row_key,row);
-      }
-    }
-    return {rows:[...rows.values()].slice(0,limit(args.get('limit'),5000))};
+    const rows=repairRows(await db.localList('repairs'),latestBySnapshot(revisions),args);
+    return {rows:rows.slice(0,limit(args.get('limit'),5000))};
   }
   if(path==='/3012/technician-names'){
     // The legacy endpoint name is reused by the read view. These rows keep
@@ -114,10 +163,9 @@ export async function readLocal(db,path,args){
       source_state:all.length?SOURCE_STATE.CACHED:SOURCE_STATE.NOT_COLLECTED};
   }
   if(path==='/cora/search'){
-    const q=str(args.get('q')).toLocaleLowerCase('pt-BR');
-    const rows=q?selected.flatMap(p=>p.datasets.defects).filter(row=>
-      [row.pcba_sn,row.defect_desc,row.defect_code,row.product_model].some(v=>str(v).toLocaleLowerCase('pt-BR').includes(q))):[];
-    return {rows:rows.slice(0,100),total:rows.length,local_only:true};
+    if(!LINE_IDS.includes(line)||!str(args.get('q')))return {results:[],local_only:true};
+    const repairs=repairRows(await db.localList('repairs'),snapshots,args);
+    return {results:knowledge(snapshots,repairs,args.get('q')),local_only:true};
   }
   const xlsx=globalThis.XLSX;
   if(!xlsx)throw Error('Exportador Excel não carregado.');

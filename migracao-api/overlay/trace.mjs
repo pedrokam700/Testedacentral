@@ -34,8 +34,7 @@ export function materialAtOccurrence(rows,link,occurrence){
 }
 
 export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}={}){
-  return async function trace(snapshot,mode,{checkpoint,signal}){
-    const defects=snapshot.datasets.defects;
+  return async function trace(snapshot,mode,{checkpoint,signal,defects=snapshot.datasets.defects}){
     const boards=unique(defects.map(row=>row.pcba_sn));
     const byPcba=Map.groupBy(defects,row=>row.pcba_sn);
     const rows={pcba_history:[],material_reuse:[],process_timeline:[]};

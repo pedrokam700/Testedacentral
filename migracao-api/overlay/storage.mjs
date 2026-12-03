@@ -246,7 +246,8 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
           JSON.stringify([base.content_hash,datasets,trace.warnings]))));
         const content_hash=Array.from(fingerprint,b=>b.toString(16).padStart(2,'0')).join('');
         const payload={...base,snapshot_revision,content_hash,datasets,coverage,source_coverage,
-          capabilities:{process_timeline:datasets.process_timeline.length>0},api_trace:{warnings:trace.warnings}};
+          capabilities:{process_timeline:datasets.process_timeline.length>0},
+          api_trace:{warnings:trace.warnings,job_id:trace.jobId,base_hash:base.content_hash,stages:trace.stages}};
         validate(payload);
         return transact(['production','revisions'],'readwrite',async tx=>{
           await result(tx.objectStore('revisions').add({uid,line_id:line,snapshot_id:id,snapshot_revision,payload}));
