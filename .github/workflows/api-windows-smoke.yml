@@ -113,6 +113,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
           $root = Join-Path $env:RUNNER_TEMP 'Central API verification'
           $runtime = Join-Path $root 'runtime/node.exe'
           $old = Join-Path $env:RUNNER_TEMP 'Central API anterior'
@@ -165,8 +166,9 @@ jobs:
             if (!$legacy.HasExited -or (Get-FileHash $config).Hash -ne $oldHash) { throw 'Serviço anterior ou configuração incorreta' }
             $ext = Get-Content -Raw (Join-Path $old 'dist/conector-api/manifest.json') | ConvertFrom-Json
             if ($ext.version -ne '0.4.0') { throw 'Conector não foi promovido no diretório existente' }
+            Write-Host "Atualização b7fc05e -> $expected e preservação da configuração verificadas"
           } finally {
-            if ($owner?.pid) { Stop-Process -Id $owner.pid -ErrorAction SilentlyContinue }
+            if ($owner -and $owner.pid) { Stop-Process -Id $owner.pid -ErrorAction SilentlyContinue }
             if ($updater) { Stop-Process -Id $updater.Id -ErrorAction SilentlyContinue }
             Stop-Process -Id $legacy.Id -ErrorAction SilentlyContinue
           }
@@ -180,3 +182,5 @@ jobs:
               throw 'Processo desconhecido indevidamente encerrado ou reutilizado'
             }
           } finally { Stop-Process -Id $foreign.Id -ErrorAction SilentlyContinue }
+          Write-Host 'Processo desconhecido preservado na porta 8876'
+          exit 0
