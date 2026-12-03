@@ -43,5 +43,28 @@ jobs:
             if ((Get-NetTCPConnection -State Listen -OwningProcess $service.Id | Select-Object -ExpandProperty LocalPort) -contains 8765) { throw 'Conflito com porta do Python' }
             $html = (Invoke-WebRequest "$http/Central-de-Controle-/" -TimeoutSec 5).Content
             if (!$html.Contains('Central de Trabalho · edição API')) { throw 'HTML completo não servido' }
+            $meta = Invoke-RestMethod "$http/central-api-runtime.json"
+            if (!$meta.setup -or !$meta.scheduleAvailable -or $meta.schedule) { throw 'Estado inicial indevido' }
+            $setup = (Invoke-WebRequest "$http/configurar/" -TimeoutSec 5).Content
+            if (!$setup.Contains('Salvar e gerar regras')) { throw 'Assistente indisponível' }
+            $config = @{ projectId='laboratorio-api-ci'; authDomain='laboratorio-api-ci.firebaseapp.com';
+              apiKey=('AIza' + ('teste_' * 6)); appId='1:123456789:web:0123456789abcdef'; messagingSenderId='123456789' }
+            $body = @{ confirmed='on'; adminEmail='teste@example.com'; bootstrapUid='usuario-fixture';
+              webConfig=($config | ConvertTo-Json -Compress) } | ConvertTo-Json -Compress
+            $blocked = Invoke-WebRequest "$http/configurar/firebase" -Method Post -Headers @{Origin='https://example.com'} -ContentType 'application/json' -Body $body -SkipHttpErrorCheck
+            if ($blocked.StatusCode -ne 403) { throw 'Origem externa aceita no assistente' }
+            $saved = Invoke-RestMethod "$http/configurar/firebase" -Method Post -Headers @{Origin=$http} -ContentType 'application/json' -Body $body
+            if ($saved.projectId -ne $config.projectId -or !$saved.rules.Contains('usuario-fixture') -or $saved.rules.Contains('amesTeamLines')) { throw 'Regras de piloto inválidas' }
+            $local = Invoke-RestMethod "$http/central-api-settings.json"
+            if ($local.firebase.projectId -ne $config.projectId) { throw 'Configuração não persistida' }
+            try {
+              $scheduled = Invoke-RestMethod "$http/configurar/agenda" -Method Post -Headers @{Origin=$http} -ContentType 'application/json' -Body '{"enabled":true}'
+              if (!$scheduled.enabled) { throw 'Registro da tarefa indisponível' }
+              $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+              $description = & schtasks.exe /Query /TN "Central API - $sid" /XML
+              if ($LASTEXITCODE -ne 0 -or ($description -join ' ') -notmatch 'scheduled\.mjs') { throw 'Tarefa esperada ausente' }
+            } finally {
+              Invoke-RestMethod "$http/configurar/agenda" -Method Post -Headers @{Origin=$http} -ContentType 'application/json' -Body '{"enabled":false}' | Out-Null
+            }
             Write-Host "Pacote Windows aprovado no runner, fonte $($ready.apiRevision)"
           } finally { Stop-Process -Id $service.Id -ErrorAction SilentlyContinue }
