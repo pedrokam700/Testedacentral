@@ -55,6 +55,10 @@ jobs:
             if ($blocked.StatusCode -ne 403) { throw 'Origem externa aceita no assistente' }
             $saved = Invoke-RestMethod "$http/configurar/firebase" -Method Post -Headers @{Origin=$http} -ContentType 'application/json' -Body $body
             if ($saved.projectId -ne $config.projectId -or !$saved.rules.Contains('usuario-fixture') -or $saved.rules.Contains('amesTeamLines')) { throw 'Regras de piloto inválidas' }
+            if (!$saved.rules.Contains('/apiDirectory/') -or !$saved.rules.Contains('/apiPersonal/')) { throw 'Regras de colaboradores ausentes' }
+            $other = $body.Replace('laboratorio-api-ci','projeto-api-diferente')
+            $attempt = Invoke-WebRequest "$http/configurar/firebase" -Method Post -Headers @{Origin=$http} -ContentType 'application/json' -Body $other -SkipHttpErrorCheck
+            if ($attempt.StatusCode -ne 400) { throw 'O assistente aceitou a troca de projeto vinculado' }
             $local = Invoke-RestMethod "$http/central-api-settings.json"
             if ($local.firebase.projectId -ne $config.projectId) { throw 'Configuração não persistida' }
             try {
