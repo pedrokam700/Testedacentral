@@ -8,6 +8,12 @@
 
 O assistente aceita a configuração Web padrão do Firebase. A senha é usada no Firebase e na tela de login da Central API. Nenhuma chave administrativa é necessária. O posto grava a configuração em `%LOCALAPPDATA%\Central-Trabalho-API\firebase.local.json` e rejeita a configuração da instalação operacional.
 
+### Projeto CentralAPI já criado
+
+Abra o assistente, use a configuração Web e o UID da conta administrativa que você já criou e clique em **Salvar e gerar regras**. Publique a versão gerada no Firestore do mesmo projeto e reabra a Central API. Se já houve um primeiro login no piloto, a Central cria a entrada da equipe a partir do perfil existente. As regras de laboratório foram verificadas em emulador. Confira o primeiro login e a desativação de uma conta de teste no seu projeto antes de liberar o acesso à equipe.
+
+Para autorizar outra pessoa, crie a conta dela em **Authentication → Usuários** no mesmo projeto. Em **Perfil → Gestão de Usuários**, informe nome, e-mail e UID e clique em **Autorizar colaborador**. O colaborador entra normalmente com a conta Firebase dele. Promoção, desativação e reativação ficam na mesma tela. O e-mail privado não faz parte da lista de nomes da equipe e as conversas pessoais da CORA ficam vinculadas ao UID.
+
 ## Capture em uma sessão do MES
 
 1. Em **3028**, escolha uma linha e uma janela encerrada que já tenha dados. Clique em **View**. Aguarde e, se for necessário na tela nativa para carregar o agrupamento ou detalhe, selecione o registro de resumo. Use **Salvar diagnóstico 3028** no conector quando as quatro grades tiverem sido exibidas.

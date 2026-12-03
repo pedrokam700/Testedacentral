@@ -84,7 +84,7 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
         const evidence=await read('process',{sn});
         for(const row of projectPassages(evidence||[],sn)){
           if(!row.hist_seq || !row.event_time || row.line && row.line!==snapshot.line_id)continue;
-          rows.process_timeline.push({...row,product:boardProduct,process:row.operation_name,station:row.station||row.operation_code,
+          rows.process_timeline.push({...row,product:boardProduct,process:row.operation_name,
             valid:true,source_view:'3022',provenance:{adapter:{hist_seq:row.hist_seq,observed_line:row.line||null}}});
         }
       }
@@ -106,6 +106,7 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
         }
       }
     }
+    const linkedProcess=Object.create(null);
     if(sources.includes('debug')){
       const selected=new Set(boards.slice(0,maxBoards));
       const saved=new Set(rows.pcba_history.map(row=>JSON.stringify([row.pcba_sn,row.hist_seq])));
@@ -129,8 +130,15 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
           });
         }
       }
+      if(sources.includes('process')){
+        const previous=Array.from(linked.keys()).filter(sn=>!selected.has(sn));
+        for(const sn of previous.slice(0,Math.max(0,maxBoards-selected.size))){
+          const evidence=await read('process',{sn});
+          if(evidence)linkedProcess[sn]=projectPassages(evidence,sn).filter(row=>row.hist_seq && row.event_time);
+        }
+      }
     }
     if(boards.length>maxBoards || parts>maxParts)warnings.push('Limite local de consultas atingido. Cobertura parcial.');
-    return {rows,warnings,sources};
+    return {rows,warnings,sources,linkedProcess};
   };
 }

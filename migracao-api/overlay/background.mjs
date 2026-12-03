@@ -27,7 +27,8 @@ async function run(){
         nextCheck=now()+60000;
         try{
           const profile=await getDocFromServer(doc(firestore,'users',expected));
-          allowedUid=profile.exists() && profile.data().disabled!==true && user?.uid===expected ? expected : '';
+          allowedUid=profile.exists() && profile.data().disabled===false && user?.uid===expected &&
+            profile.data().email===user.email?.toLowerCase() ? expected : '';
         }catch{allowedUid='';}
       }
       if(user && user.uid===allowedUid){

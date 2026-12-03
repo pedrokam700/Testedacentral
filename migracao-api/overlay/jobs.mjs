@@ -176,13 +176,15 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       }
       return {result:{snapshot_ids:snapshots,warnings,deep_trace,stages,trace_mode:job.scope.trace_mode}};
     }
+    let saved={...(await lookup(id)).result?.snapshot_ids};
+    let validations=[...((await lookup(id)).result?.validations||[])];
+    if(job.scope.lines.every(line=>saved[line]))
+      return {result:{snapshot_ids:saved,validations,pending_lines:[],line_errors:{},start_at:job.scope.start,end_at:job.scope.end}};
     const schema=await configuredProduction(signal);
     const collect=createProductionCollector(async(grade,params,options)=>{
       await guard();
       return query('grid-3028',{grade,params},options);
     },schema);
-    const saved={...(await lookup(id)).result?.snapshot_ids};
-    const validations=[...((await lookup(id)).result?.validations||[])];
     const line_errors={};
     for(const line of job.scope.lines){
       if(saved[line])continue;
@@ -191,14 +193,9 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         const period={...job.scope,line};
         const capture=await collect(period,{signal});
         await guard();
-        const {payload}=await db.saveProduction(capture,period);
-        saved[line]=payload.snapshot_id;
-        validations.push({line,ok:true,summary_quantity:payload.summary.quantity,
-          summary_defective_units:capture.counts.summaryDefectiveUnits,
-          native_grouped_total:capture.counts.nativeGroupedTotal,native_detail_occurrences:capture.counts.nativeOccurrences,
-          unique_pcbas:capture.counts.uniquePcbas});
-        await change(id,{result:{snapshot_ids:saved,validations,start_at:period.start,end_at:period.end},
-          partial_refresh:Object.keys(saved).length,progress:Math.round(100*Object.keys(saved).length/job.scope.lines.length)});
+        const {receipt}=await db.saveProduction(capture,period,{jobId:id});
+        saved=receipt.snapshot_ids;
+        validations=receipt.validations;
       } catch(error){
         await guard();
         line_errors[line]='3028 '+line+' · '+String(error.message).slice(0,150);
@@ -251,7 +248,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       if(!fresh?.enabled || clock().getTime()<Date.parse(fresh.next_run_at))return;
       try {
         const scope=await productionRequest({preset:'today',lines:fresh.lines});
-        if(!(await list()).some(j=>j.kind==='analysis' && live.includes(j.status)))
+        if(!(await list()).some(j=>j.kind==='analysis' && live.includes(j.status)&&(!scheduledOnly||j.scope.scheduled)))
           await submit('analysis',{...scope,scheduled:true});
       } finally {
         await db.localPut('setting','monitor',{...fresh,next_run_at:new Date(clock().getTime()+fresh.interval_minutes*60000).toISOString()});

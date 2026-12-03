@@ -34,20 +34,20 @@ try {
   const deniedKey = createHash('sha256').update(originalKey).digest('hex');
   await writeFile(join(app,'ames','api-migration','firebase-deny.mjs'), 'export default '+JSON.stringify(deniedKey)+';\n');
   const rules=await readFile(join(input,'firestore.rules'),'utf8');
-  const rulesStart=rules.indexOf('      allow create: if signedIn()');
-  const rulesEnd=rules.indexOf('      allow update: if isAdmin()',rulesStart);
+  const rulesStart=rules.indexOf('    match /users/{userId}');
+  const rulesEnd=rules.indexOf('    // Dados de trabalho',rulesStart);
   const publicationStart=rules.indexOf('    // MES v2:');
   const publicationEnd=rules.indexOf('    match /workShifts/',publicationStart);
   if([rulesStart,rulesEnd,publicationStart,publicationEnd].some(value=>value<0))
     throw Error('Estrutura das regras Firebase da base mudou.');
-  const pilotRules=rules.slice(0,rulesStart)+
-    "      allow create: if isAdmin() || (signedIn() && request.auth.uid == userId\n"+
-    "        && request.auth.uid == BOOTSTRAP_UID && request.auth.token.email == BOOTSTRAP_EMAIL\n"+
-    "        && request.resource.data.email == request.auth.token.email\n"+
-    "        && request.resource.data.disabled == false && request.resource.data.role == 'admin');\n"+
-    rules.slice(rulesEnd,publicationStart)+rules.slice(publicationEnd);
+  const pilotProfiles=await readFile(join(here,'setup','firebase-profiles.rules'),'utf8');
+  const pilotRules=rules.slice(0,rulesStart).replace('userProfile().data.disabled != true',
+      'userProfile().data.disabled == false\n        && userProfile().data.email == request.auth.token.email')
+    +pilotProfiles+'\n'+rules.slice(rulesEnd,publicationStart).replace(/^\s*match \/aiConversations\/\{documentId\}.*$/m,'')
+    +rules.slice(publicationEnd);
   await mkdir(join(output,'configurar'));
   await cp(join(here,'setup'),join(output,'configurar'),{recursive:true});
+  await rm(join(output,'configurar','firebase-profiles.rules'));
   await cp(join(here,'coleta-api.html'),join(app,'coleta-api.html'));
   await writeFile(join(output,'configurar','firebase-rules.txt'),pilotRules);
   const replace = async (name, pattern, replacement) => {
@@ -65,7 +65,58 @@ try {
   await replace('app.js', /import \{firestoreTransport\} from '\.\/ames\/firebase-sync\.mjs';/, '');
   await replace('app.js', /createMesIntegration\(state\.ames,firestoreTransport\(\{[^}]+\}\),/, 'createMesIntegration(state.ames,null,');
   await replace('app.js', /const ADMIN_EMAIL = '[^']+';/,
-    "const ADMIN_EMAIL = (await import('./ames/api-migration/experimental-firebase.mjs')).adminEmail;");
+    "const {bootstrapUid,adminEmail}=await import('./ames/api-migration/experimental-firebase.mjs');");
+  await replace('app.js', /import \{sanitizeLegacyUserMetadata,findLegacyUserMetadata\}/,
+    "import {ensureApiProfile,renderCollaborators} from './ames/api-migration/collaborators.mjs';\n    import {sanitizeLegacyUserMetadata,findLegacyUserMetadata}");
+  await replace('app.js', /async function ensureUserProfile[\s\S]+?(?=\n    async function migrateLegacyDataOnce)/,
+    `async function ensureUserProfile(firebaseUser, legacy=null) {
+      return withTimeout(ensureApiProfile(db,firebaseUser,{bootstrapUid,adminEmail},legacy?.name),12000,'Perfil autorizado');
+    }
+`);
+  await replace('app.js', /subscribeToSession\(collection\(db, 'users'\), async snapshot => \{[\s\S]+?\}, error => console\.error\('Falha ao sincronizar usuários:', error\)\)\);/,
+    `subscribeToSession(collection(db,'apiDirectory'), snapshot=>{
+        users=snapshot.docs.map(item=>({docId:item.id,...item.data()}));
+        updateOwnerDropdowns();
+        renderProfile();
+        renderAccount();
+      },error=>console.error('Equipe API indisponível:',error)));
+      unsubscribeData.push(subscribeToSession(doc(db,'users',sessionUid), async snapshot=>{
+        if(!snapshot.exists()||snapshot.data().disabled!==false||snapshot.data().email!==currentAuthUser.email?.toLowerCase()){
+          await signOut(auth);
+          return;
+        }
+        if(currentAccount){
+          const {name,role}=snapshot.data();
+          currentAccount={...currentAccount,name,role};
+          renderProfile();
+          renderAccount();
+        }
+      },error=>console.error('Perfil API indisponível:',error)));`);
+  await replace('app.js', /document\.querySelector\('#registerForm'\)\.addEventListener\('submit',[\s\S]+?(?=\n    document\.querySelector\('#forgotForm'\))/,
+    "document.querySelector('#registerForm').addEventListener('submit', event=>{event.preventDefault();showAuthScreen('login');});\n");
+  await replace('app.js', /window\.toggleUserRole = async function[\s\S]+?(?=\n    function renderTree\()/,'');
+  await replace('app.js', /if \(isAdmin\) \{\n        document\.querySelector\('#adminUserRows'\)\.innerHTML = users\.map[\s\S]+?\.join\(''\);\n      \}/,
+    "if(isAdmin)renderCollaborators(adminSection,db,users,currentAccount,bootstrapUid);");
+  await replace('app.js', /subscribeToSession\(collection\(db, 'aiConversations'\)/,
+    "subscribeToSession(collection(db,'apiPersonal',sessionUid,'conversations')");
+  await replace('app.js', /const AI_LOCAL_HISTORY_KEY='[^']+';/,
+    "const aiHistoryKey=()=>currentAuthUser?'centralAPI.conversations.'+firebaseConfig.projectId+'.'+currentAuthUser.uid:null;");
+  await replace('app.js', /localStorage\.getItem\(AI_LOCAL_HISTORY_KEY\)/,
+    '(aiHistoryKey() && localStorage.getItem(aiHistoryKey()))');
+  await replace('app.js', /localStorage\.setItem\(AI_LOCAL_HISTORY_KEY,/,
+    'aiHistoryKey() && localStorage.setItem(aiHistoryKey(),');
+  await replace('app.js', /async function aiSaveConversation\(\)\{/,
+    'async function aiSaveConversation(){\n      const uid=currentAuthUser?.uid;if(!uid)return;');
+  await replace('app.js', /addDoc\(collection\(db,'aiConversations'\)/,
+    "addDoc(collection(db,'apiPersonal',uid,'conversations')");
+  await replace('app.js', /doc\(db,'aiConversations',aiPilot\.conversationId\)/,
+    "doc(db,'apiPersonal',uid,'conversations',aiPilot.conversationId)");
+  await replace('app.js', /doc\(db,'aiConversations',item\.docId\)/g,
+    "doc(db,'apiPersonal',currentAuthUser.uid,'conversations',item.docId)");
+  await replace('app.js', /aiPilot\.conversationId=ref\.id;\n          const next=/,
+    "if(currentAuthUser?.uid!==uid)return;\n          aiPilot.conversationId=ref.id;\n          const next=");
+  await replace('app.js', /users = \[\];\n        mesIntegration\?\.stop\(\);/,
+    'users = [];\n        aiPilot.conversation=[];aiPilot.conversationId=null;aiPilot.context="";aiPilot.lastResult=null;\n        mesIntegration?.stop();');
   await replace('ames/agent-client.mjs', /if\(!response\.ok\)throw new Error\(`Agente: HTTP \$\{response\.status\}\x60\);/,
     "if(!response.ok){const problem=await response.json().catch(()=>null);throw Error(problem?.error||'Central API · HTTP '+response.status);}");
   await replace('ames/console-sn-offline-fastlane.mjs', /^import /,
@@ -88,7 +139,7 @@ try {
   await replace('ames/agent-client.mjs', /const canOpenOfficial=.*;\n  const canPairFromOfficial=.*;/,
     'const canOpenOfficial=()=>false;\n  const canPairFromOfficial=()=>false;');
   // Keep the existing offline shell and notifications on the separate origin.
-  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','storage','production-proof','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background'];
+  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','storage','production-proof','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators'];
   const cacheVersion = createHash('sha256').update(baseline.sha).update(await readFile(new URL(import.meta.url)));
   for (const file of workerFiles) cacheVersion.update(await readFile(join(here,'overlay',file+'.mjs')));
   await replace('sw.js', /^const CACHE_REVISION=[^;]+;/m,
@@ -104,6 +155,9 @@ try {
   await replace('offline-bootstrap.mjs', /await import\('\.\/core\/central-roundtrip\.mjs'\);\s*void import\('\.\/ames\/release-login-link\.mjs'\);/,
     "await import('./ames/api-migration/edition.mjs');");
   await replace('index.html', /<title>[^<]+<\/title>/, '<title>Central de Trabalho · edição API</title>');
+  await replace('index.html', /class="link" id="btnGoRegister"/,'class="link hidden" id="btnGoRegister"');
+  await replace('index.html', /<th>Nome<\/th><th>E-mail<\/th><th>Nível de Acesso<\/th><th>Ações<\/th>/,
+    '<th>Nome</th><th>UID</th><th>Nível de Acesso</th><th>Ações</th>');
   const retiredHost = JSON.parse(await readFile(join(input,'ames','agent','config.example.json'))).ames_host;
   if (typeof retiredHost!=='string' || !/^\d+(?:\.\d+){3}$/.test(retiredHost))throw Error('Endereço da base não identificado.');
   for (const name of ['ames/advanced-view.mjs','ames/console-i18n-extra.mjs','ames/console-network-fastlane.mjs']) {

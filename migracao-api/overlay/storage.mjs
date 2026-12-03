@@ -57,6 +57,7 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
     if (!/^[a-f0-9]{64}$/.test(payload.content_hash || '') || !Number.isFinite(Date.parse(payload.collected_at))) throw Error('Proveniência da revisão inválida.');
     normalizeCanonical(payload);
   }
+  const accountKeys=()=>IDBKeyRange.bound([uid],[uid,'\uffff']);
   return {
     uid,
     get sourceId(){return sourceId;},
@@ -83,9 +84,9 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
     async exportBackup(){
       return transact(['revisions','evidence','production','local'],'readonly',async tx=>{
         const stores=['revisions','evidence','production','local'];
-        const data=await Promise.all(stores.map(name=>result(tx.objectStore(name).getAll())));
-        const entries=Object.fromEntries(stores.map((name,i)=>[name,data[i].filter(row=>row.uid===uid)]));
-        entries.local=entries.local.filter(row=>row.type==='repairs' || row.type==='job' &&
+        const data=await Promise.all(stores.map(name=>result(tx.objectStore(name).getAll(accountKeys()))));
+        const entries=Object.fromEntries(stores.map((name,i)=>[name,data[i]]));
+        entries.local=entries.local.filter(row=>['repairs','linked-process'].includes(row.type) || row.type==='job' &&
           ['done','error','cancelled'].includes(row.data.status)).map(row=>row.type==='job'
             ? {...row,data:{...row.data,checkpoints:{}}} : row);
         return {format:'central-api-storage-v1',uid,sourceId,createdAt:new Date().toISOString(),entries};
@@ -98,18 +99,27 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
       const entries=archive.entries;
       if(storeNames.some(name=>!Array.isArray(entries?.[name]) ||
           entries[name].some(row=>!row || row.uid!==uid)))throw Error('Registros de backup inválidos.');
+      const revisionKey=(line,id,revision)=>JSON.stringify([line,id,revision]);
+      const byRevision=new Map();
       for(const row of entries.revisions){
         validate(row.payload,archive.sourceId);
         if(row.line_id!==row.payload.line_id || row.snapshot_id!==String(row.payload.snapshot_id) ||
             row.snapshot_revision!==row.payload.snapshot_revision)throw Error('Identidade de revisão incompatível no backup.');
+        const key=revisionKey(row.line_id,row.snapshot_id,row.snapshot_revision);
+        if(byRevision.has(key))throw Error('O backup repete uma revisão.');
+        byRevision.set(key,row.payload);
       }
-      if(entries.production.some(row=>!Array.isArray(row.scope) || row.scope[0]!==uid ||
-          !entries.revisions.some(revision=>revision.line_id===row.scope[1] && revision.snapshot_id===row.snapshot_id &&
-            revision.snapshot_revision===row.snapshot_revision && revision.payload.content_hash===row.content_hash &&
-            revision.payload.summary.period.start_at===row.scope[2] && revision.payload.summary.period.end_at===row.scope[3] &&
-            revision.payload.summary.period.mode===row.scope[4])))throw Error('Registro de produção sem revisão correspondente.');
+      if(entries.production.some(row=>{
+        if(!Array.isArray(row.scope)||row.scope[0]!==uid)return true;
+        const ref=byRevision.get(revisionKey(row.scope[1],row.snapshot_id,row.snapshot_revision));
+        return !ref||ref.content_hash!==row.content_hash || ref.summary.period.start_at!==row.scope[2] ||
+          ref.summary.period.end_at!==row.scope[3] || ref.summary.period.mode!==row.scope[4];
+      }))throw Error('Registro de produção sem revisão correspondente.');
       if(entries.local.some(row=>row.type==='repairs'
           ? row.id!==row.data?.row_key || !/^[a-f0-9]{32}$/.test(row.id)
+          : row.type==='linked-process'
+          ? typeof row.id!=='string' || !row.id || row.id.length>128 || row.id!==row.data?.sn ||
+            !Array.isArray(row.data.rows) || row.data.rows.some(item=>item?.pcba_sn!==row.id||!item.hist_seq||!item.event_time)
           : row.type!=='job' || row.id!==row.data?.id || !['done','error','cancelled'].includes(row.data.status)))throw Error('Backup contém jobs incompatíveis.');
       if(!locks)throw Error('Coordenação entre abas indisponível.');
       return locks.request('central-api-job:'+uid,{ifAvailable:true},async jobLock=>{
@@ -119,7 +129,7 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
           const count=await transact([...storeNames,'identities'],'readwrite',async tx=>{
           if(archive.sourceId!==previousId){
             for(const name of storeNames){
-              if((await result(tx.objectStore(name).getAll())).some(row=>row.uid===uid))
+                if(await result(tx.objectStore(name).count(accountKeys())))
                 throw Error('Restaure um backup de outra instalação em um perfil API vazio.');
             }
             await result(tx.objectStore('identities').put(archive.sourceId,uid));
@@ -172,14 +182,14 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
       return rows.map(row => row.payload).sort((a,b) => Number(b.snapshot_id)-Number(a.snapshot_id) ||
         b.snapshot_revision-a.snapshot_revision);
     },
-    async saveProduction(capture,period,{now=()=>new Date()}={}) {
+    async saveProduction(capture,period,{now=()=>new Date(),jobId}={}) {
       const line=requireLine(period.line);
       const scope=[uid,line,period.start,period.end,period.mode];
       if (!locks) throw Error('Coordenação entre abas indisponível para gravar a 3028.');
       return locks.request('central-api-production',async()=>{
         const state=await transact('production','readonly',s=>result(s.get(scope)));
         const snapshotId=state?.snapshot_id ?? await transact('revisions','readonly',async s=>{
-          const keys=await result(s.getAllKeys(IDBKeyRange.bound([uid],[uid,'\uffff'])));
+          const keys=await result(s.getAllKeys(accountKeys()));
           return String(keys.reduce((max,entry)=>Math.max(max,Number(entry[2])),0)+1);
         });
         const collectedAt=now().toISOString();
@@ -188,17 +198,37 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
           ledger:state?.ledger || []});
         const payload=projected.payload;
         validate(payload);
-        return transact(['production','revisions'],'readwrite',async tx=>{
+        return transact(jobId?['production','revisions','local']:['production','revisions'],'readwrite',async tx=>{
           const revisions=tx.objectStore('revisions');
+          async function committed(data,created){
+            if(!jobId)return {created,payload:data};
+            const local=tx.objectStore('local');
+            const entry=await result(local.get([uid,'job',jobId]));
+            const job=entry?.data;
+            if(job?.kind!=='analysis'||job.status!=='running'||!job.scope.lines.includes(line)||
+                job.scope.start!==period.start||job.scope.end!==period.end||job.scope.mode!==period.mode)
+              throw new DOMException('Consulta 3028 encerrada ou alterada.','AbortError');
+            const snapshot_ids={...job.result?.snapshot_ids,[line]:data.snapshot_id};
+            const validations=[...(job.result?.validations||[]).filter(row=>row.line!==line),{
+              line,ok:true,summary_quantity:data.summary.quantity,summary_defective_units:capture.counts.summaryDefectiveUnits,
+              native_grouped_total:capture.counts.nativeGroupedTotal,native_detail_occurrences:capture.counts.nativeOccurrences,
+              unique_pcbas:capture.counts.uniquePcbas
+            }];
+            const completed=Object.keys(snapshot_ids).length;
+            const receipt={snapshot_ids,validations,start_at:period.start,end_at:period.end};
+            await result(local.put({...entry,data:{...job,result:receipt,partial_refresh:completed,
+              progress:Math.round(100*completed/job.scope.lines.length)}}));
+            return {created,payload:data,receipt};
+          }
           if((state?.production_hash||state?.content_hash)===payload.content_hash){
             const saved=await result(revisions.get([uid,line,snapshotId,state.snapshot_revision]));
             if(!saved)throw Error('Revisão 3028 não encontrada para a janela.');
-            return {created:false,payload:saved.payload};
+            return committed(saved.payload,false);
           }
           await result(revisions.add({uid,line_id:line,snapshot_id:snapshotId,snapshot_revision:revision,payload}));
           await result(tx.objectStore('production').put({scope,uid,snapshot_id:snapshotId,
             snapshot_revision:revision,content_hash:payload.content_hash,production_hash:payload.content_hash,ledger:projected.ledger}));
-          return {created:true,payload};
+          return committed(payload,true);
         });
       });
     },
@@ -250,12 +280,27 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
           capabilities:{process_timeline:datasets.process_timeline.length>0},
           api_trace:{warnings:trace.warnings,job_id:trace.jobId,base_hash:base.content_hash,stages:trace.stages}};
         validate(payload);
-        return transact(['production','revisions'],'readwrite',async tx=>{
+        return transact(['production','revisions','local'],'readwrite',async tx=>{
           await result(tx.objectStore('revisions').add({uid,line_id:line,snapshot_id:id,snapshot_revision,payload}));
           const states=tx.objectStore('production');
           const state=await result(states.index('snapshot').get([uid,id]));
           if(state)await result(states.put({...state,snapshot_revision,content_hash,
             production_hash:state.production_hash||state.content_hash}));
+          const local=tx.objectStore('local');
+          for(const [sn,rows] of Object.entries(trace.linkedProcess||{})){
+            if(!sn||sn.length>128||!rows.length)continue;
+            const previous=await result(local.get([uid,'linked-process',sn]));
+            const key=row=>JSON.stringify([String(row.hist_seq),row.event_time,row.station,row.operator_id,row.operator_name]);
+            const merged=new Map((previous?.data?.rows||[]).map(row=>[key(row),row]));
+            for(const row of rows){
+              const identity=key(row);
+              const receipt=[line,id,snapshot_revision];
+              const observations=[...(merged.get(identity)?.observations||[])];
+              if(!observations.some(ref=>ref[0]===line&&String(ref[1])===id&&ref[2]===snapshot_revision))observations.push(receipt);
+              merged.set(identity,{...row,observations});
+            }
+            await result(local.put({uid,type:'linked-process',id:sn,data:{sn,rows:[...merged.values()]}}));
+          }
           return payload;
         });
       });

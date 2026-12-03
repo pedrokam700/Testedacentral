@@ -2,6 +2,7 @@ import {LINE_IDS} from '../data/contract.mjs';
 import {DATASETS} from '../data/canonical.mjs';
 import {SOURCE_STATE} from '../data/source-provenance.mjs';
 import {repairClock} from './repairs.mjs';
+import {a6900TechnicianFor} from '../data/a6900-technician.mjs';
 
 export async function allVersions(db){
   return (await Promise.all(LINE_IDS.map(line=>db.list(line)))).flat();
@@ -140,7 +141,8 @@ function addSpecializedSheets(xlsx,workbook,selected,repairs){
   ],rows('process_timeline'));
   sheet('REPAROS_3012',[
     ['PCBA','pcba_sn'],['Defect Code','defect_code'],['Defect Time','defect_time'],['Repair Time','repair_time'],
-    ['Repair User','repair_user'],['Nome informado','repair_user_name'],['Comentário 3012','repair_comment']
+    ['Repair User','repair_user'],['Nome informado','repair_user_name'],['Comentário 3012','repair_comment'],
+    ['A6900 na janela 3022','a6900_name'],['Operador A6900 ID','a6900_id']
   ],repairs);
 }
 
@@ -157,7 +159,11 @@ export async function readLocal(db,path,args){
     const of=dataset=>revisions.flatMap(p=>p.datasets[dataset]||[]).filter(row=>row.pcba_sn===sn ||
       row.current_pcba_sn===sn || row.item_sn===sn || row.material_sn===sn).slice(0,take);
     const defects=of('defects');
-    const process=[...(saved?.trace_3022?.process_passages||[]),...of('process_timeline')].slice(0,take);
+    const linked=(await db.localGet('linked-process',sn))?.rows||[];
+    const entries=[...(saved?.trace_3022?.process_passages||[]),...of('process_timeline'),...linked];
+    const process=[...new Map(entries.map(row=>[
+      JSON.stringify([row.pcba_sn,String(row.hist_seq),row.event_time,row.station,row.operator_id,row.operator_name]),row
+    ])).values()].slice(0,take);
     const history=[...(saved?.api_evidence?.debug||[]),...of('pcba_history')].slice(0,take);
     const materials=of('material_reuse');
     const repairs=repairRows(await db.localList('repairs'),revisions,new URLSearchParams({sn})).slice(0,take);
@@ -231,7 +237,16 @@ export async function readLocal(db,path,args){
     const scope=new URLSearchParams({line:p.line_id,start_at:period.start_at,end_at:period.end_at});
     for(const row of repairRows(storedRepairs,[p],scope))matchingRepairs.set(row.row_key,row);
   }
-  addSpecializedSheets(xlsx,workbook,selected,[...matchingRepairs.values()]);
+  const cachedProcess=await db.localList('linked-process');
+  const selectedLinks=cachedProcess.flatMap(item=>item.rows).filter(row=>row.observations?.some(([line,id,revision])=>
+    selected.some(p=>p.line_id===line&&String(p.snapshot_id)===String(id)&&p.snapshot_revision>=revision)));
+  const process=Map.groupBy([...selected.flatMap(row=>row.datasets.process_timeline),...selectedLinks],
+    row=>row.pcba_sn);
+  const repairs=[...matchingRepairs.values()].map(row=>{
+    const technician=a6900TechnicianFor(row,process.get(row.pcba_sn));
+    return {...row,a6900_name:technician?.name,a6900_id:technician?.id};
+  });
+  addSpecializedSheets(xlsx,workbook,selected,repairs);
   for(const dataset of DATASETS){
     const rows=selected.flatMap(p=>p.datasets[dataset]).map(row=>Object.fromEntries(
       Object.entries(row).filter(([,v])=>typeof v==='string'||typeof v==='number'||typeof v==='boolean')));

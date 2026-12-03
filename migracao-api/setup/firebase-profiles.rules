@@ -1,0 +1,85 @@
+    // users/{uid} contains the private email, role, name and lifecycle fields.
+    // apiDirectory/{uid} mirrors the name and status for team assignment.
+    function bootstrap(uid) {
+      return uid == BOOTSTRAP_UID;
+    }
+
+    function profileShape(data) {
+      return data.keys().hasAll(['name', 'email', 'role', 'disabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'role', 'disabled', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 130
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 230
+        && data.role in ['admin', 'user'] && data.disabled is bool
+        && data.createdAt is string && data.createdAt.size() <= 35
+        && data.updatedAt is string && data.updatedAt.size() <= 35;
+    }
+
+    function directoryShape(data) {
+      return data.keys().hasAll(['name', 'role', 'disabled'])
+        && data.keys().hasOnly(['name', 'role', 'disabled'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 130
+        && data.role in ['admin', 'user'] && data.disabled is bool;
+    }
+
+    function matchesDirectory(profile, directory) {
+      return profile.name == directory.name && profile.role == directory.role
+        && profile.disabled == directory.disabled;
+    }
+
+    function checkMirror(uid, data) {
+      return matchesDirectory(data, getAfter(/databases/$(database)/documents/apiDirectory/$(uid)).data);
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if profileShape(request.resource.data) && checkMirror(userId, request.resource.data)
+        && request.resource.data.disabled == false
+        && (
+          (signedIn() && request.auth.uid == userId && bootstrap(userId)
+            && request.auth.token.email == BOOTSTRAP_EMAIL
+            && request.resource.data.email == request.auth.token.email
+            && request.resource.data.role == 'admin')
+          || (isAdmin() && !bootstrap(userId) && request.resource.data.role == 'user')
+        );
+      allow update: if isAdmin() && request.auth.uid != userId && !bootstrap(userId)
+        && profileShape(request.resource.data) && checkMirror(userId, request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','disabled','updatedAt']);
+      allow delete: if false;
+    }
+
+    match /apiDirectory/{userId} {
+      allow get: if activeUser() || (signedIn() && request.auth.uid == userId);
+      allow list: if activeUser();
+      allow create: if directoryShape(request.resource.data)
+        && matchesDirectory(getAfter(/databases/$(database)/documents/users/$(userId)).data, request.resource.data)
+        && (isAdmin() || (signedIn() && request.auth.uid == userId
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.email == request.auth.token.email
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.disabled == false));
+      allow update: if isAdmin() && request.auth.uid != userId && !bootstrap(userId)
+        && directoryShape(request.resource.data)
+        && matchesDirectory(getAfter(/databases/$(database)/documents/users/$(userId)).data, request.resource.data);
+      allow delete: if false;
+    }
+
+    match /apiPersonal/{userId}/conversations/{conversationId} {
+      function ownConversation() {
+        return activeUser() && request.auth.uid == userId;
+      }
+      function validConversation(data) {
+        let fields = ['title','messages','updatedAt','updatedBy','pinned','localId','createdAt'];
+        return data.keys().hasOnly(fields) && data.keys().hasAll(fields)
+          && data.title is string && data.title.size() <= 120
+          && data.messages is list && data.messages.size() <= 40
+          && data.updatedAt is string && data.updatedAt.size() <= 35
+          && data.updatedBy is string && data.updatedBy.size() <= 130
+          && data.pinned is bool && data.localId is string && data.localId.size() <= 128
+          && data.createdAt is string && data.createdAt.size() <= 35;
+      }
+      allow read: if ownConversation();
+      allow create: if ownConversation() && validConversation(request.resource.data);
+      allow update: if ownConversation() && validConversation(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.localId == resource.data.localId;
+      allow delete: if ownConversation();
+    }

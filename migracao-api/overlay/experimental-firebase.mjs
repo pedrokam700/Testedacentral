@@ -19,3 +19,4 @@ if (!apiKey || keyDigest===deniedKey || !project || project === productionProjec
 }
 export const firebaseConfig = config.firebase;
 export const adminEmail = config.adminEmail;
+export const bootstrapUid = config.bootstrapUid;

@@ -61,6 +61,9 @@ const server=createServer(async (request, response) => {
       const denied=/^export default "([a-f0-9]{64})";/.exec(guard)?.[1];
       if(!denied)throw Error('A lista de proteção desta instalação está inválida.');
       const config=parseFirebaseSetup(input,denied);
+      const previous=await readFile(settingsFile,'utf8').then(JSON.parse).catch(()=>null);
+      if(previous?.firebase?.projectId && previous.firebase.projectId!==config.firebase.projectId)
+        throw Error('O perfil local já está vinculado ao Firebase informado na primeira configuração.');
       const rules=pilotRules(await readFile(join(root,'configurar','firebase-rules.txt'),'utf8'),config);
       const temp=settingsFile+'.'+randomUUID()+'.tmp';
       try{

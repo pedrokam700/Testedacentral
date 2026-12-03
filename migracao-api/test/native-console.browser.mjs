@@ -189,7 +189,10 @@ try {
         lineId:'TAN10103',defectCode:'F-REPAIR',repairUser:'USER-TRACE',repairComment:'Comentário sintético',repairTime:'2024-01-01T11:00:00-03:00'}]};
       if(op==='shifts')return {rows:[{key1:'SHIFT'}]};
       if(op==='debug')return {rows:[{lotId:filters.sn,defectHistSeq:8,defectCode:'F-OLD'}]};
-      if(op==='process')return {rows:[{lotId:filters.sn,histSeq:1,workingOperCode:'TST',tranTime:'20240101090200'}]};
+      if(op==='process')return {rows:[filters.sn==='TRACE-OLD-BOARD'
+        ? {lotId:filters.sn,histSeq:2,workingOperCode:'A6900',station:'OTHER-STATION',tranTime:'20240101101500',
+          tranUserId:'USER-AT',tranUserName:'Analista Exemplo'}
+        : {lotId:filters.sn,histSeq:1,workingOperCode:'TST',tranTime:'20240101090200'}]};
       throw Error('Fixture inesperada');
     };
     const engine=createJobEngine(db,reads);
@@ -242,6 +245,15 @@ try {
       await engine.runAvailable();
       const gradesBeforeMonitor=scopes.length;
       const foregroundCount=(await db.list('TAN10103')).length;
+      const atomic=await engine.production({...body,request_id:'atomic'});
+      await db.localUpdate('job','atomic',old=>({...old,status:'running'}));
+      const {createProductionCollector}=await import('./ames/api-migration/production-capture.mjs');
+      const recoverablePeriod={...atomic.scope,line:'TAN10103'};
+      const captured=await createProductionCollector((grade,params)=>reads('grid-3028',{grade,params}),schema)(recoverablePeriod);
+      await db.saveProduction(captured,recoverablePeriod,{jobId:'atomic'});
+      const beforeResume=readOps.length;
+      await engine.runAvailable();
+      const atomicRecovered=readOps.length===beforeResume&&(await engine.lookup('atomic')).status==='done';
       let monitorStepped=false;
       let clockMs=Date.parse('2024-01-01T12:00:00-03:00');
       const monitorRead=(op,filters,options)=>op==='grid-3028'
@@ -261,7 +273,8 @@ try {
         monitor.stop();
         delete document.hidden;
       }
-      return {grades:gradesBeforeMonitor,saved:foregroundCount,monitorStepped,
+      const repairSheet=globalThis.XLSX.utils.sheet_to_json(workbook.Sheets.REPAROS_3012);
+      return {grades:gradesBeforeMonitor,saved:foregroundCount,monitorStepped,atomicRecovered,
         stableId:prior.datasets.defects[0].occurrence_id===future.datasets.defects[0].occurrence_id,
         matches:future.datasets.material_reuse[0]?.previous_pcbas,
         historicalTime:future.datasets.pcba_history[0]?.defect_time,
@@ -274,15 +287,17 @@ try {
         repairKnowledge:repairKnowledge?.source,localRepairs:local.repair_3012.length,excludedBoundary:atBoundary.rows.length,
         previousDebug:future.datasets.history_contexts[0]?.historical_pcba,previousClock:future.datasets.history_contexts[0]?.defect_time,
         exportTop:!!workbook.Sheets.TOP3_FPY,exportMaterial:!!workbook.Sheets.HIST_MATERIAL,
-        exportRepair:globalThis.XLSX.utils.sheet_to_json(workbook.Sheets.REPAROS_3012).length};
+        exportRepair:repairSheet.length,atExport:repairSheet.find(row=>row.PCBA==='TRACE-OLD-BOARD')?.['A6900 na janela 3022'],
+        atRole:local.process_events[0]?.station};
     } finally {engine.stop();db.close();}
   });
-  assert.deepEqual(operation,{grades:16,saved:2,monitorStepped:true,stableId:true,matches:['TRACE-OLD-BOARD'],
+  assert.deepEqual(operation,{grades:16,saved:2,monitorStepped:true,atomicRecovered:true,stableId:true,matches:['TRACE-OLD-BOARD'],
     historicalTime:null,process:'2024-01-01T09:02:00',status:'done',cancelled:'cancelled',
     rejectedScope:true,repairComment:'Comentário sintético',repairAuthor:'USER-TRACE',repairName:null,
     independentRepair:true,resumedWithoutReads:true,repairBoards:2,repairCoverage:'partial',componentKnowledge:'3074 · vínculo',
     otherLineKnowledge:0,repairKnowledge:'3012 · registro de reparo',localRepairs:1,excludedBoundary:0,
-    previousDebug:'TRACE-OLD-BOARD',previousClock:null,exportTop:true,exportMaterial:true,exportRepair:2});
+    previousDebug:'TRACE-OLD-BOARD',previousClock:null,exportTop:true,exportMaterial:true,exportRepair:2,
+    atExport:'Analista Exemplo',atRole:'A6900'});
   await context.setOffline(true);
   assert.equal(await page.evaluate(async()=>{
     const r=await window.caseData.integration.client.savedSnHistory({sn:'TEST-BOARD'});

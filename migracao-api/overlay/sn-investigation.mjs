@@ -11,7 +11,8 @@ export const exactLinks=(rows,{sn,code})=>rows.filter(row=>txt(row.sn)===sn && t
 export function projectPassages(rows,sn) {
   return rows.filter(row=>!txt(row.lotId) || txt(row.lotId)===sn).map(row=>({
     pcba_sn:sn,hist_seq:row.histSeq ?? null,operation_code:txt(row.workingOperCode),
-    operation_name:txt(row.workingOper),station:txt(row.station),event_time:stamp(row.tranTime),
+    operation_name:txt(row.workingOper),station:txt(row.workingOperCode)==='A6900'?'A6900':txt(row.station||row.workingOperCode),
+    mes_station:txt(row.station),event_time:stamp(row.tranTime),
     line:txt(row.lineCodeNew),shift:txt(row.shiftEnglish),
     operator_id:txt(row.tranUserId),operator_name:txt(row.tranUser || row.tranUserName)
   }));
