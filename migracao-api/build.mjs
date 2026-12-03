@@ -89,7 +89,11 @@ try {
     .replace('signal: AbortSignal.timeout(20000)', 'signal: AbortSignal.any([AbortSignal.timeout(20000), deadline])')
     .replace('async function page(path, format, payload)', 'const deadline = AbortSignal.timeout(25000);\n  async function page(path, format, payload)'));
   await cp(join(prototype, 'mes-tab.js'), join(output, 'conector-api', 'mes-tab.js'));
-  await writeFile(join(output, 'api-build.json'), JSON.stringify({baseline: baseline.sha, edition:'API', mesPublication:false}));
+  const apiRevision = git(['-C', here, 'rev-parse', 'HEAD']);
+  const workingChanges = git(['-C', here, 'status', '--porcelain', '--', '.', '../central-mes-api']);
+  await writeFile(join(output, 'api-build.json'), JSON.stringify({
+    baseline:baseline.sha,apiRevision,workingCopyModified:Boolean(workingChanges),edition:'API',mesPublication:false
+  },null,2)+'\n');
 } finally {
   await rm(input, {recursive: true, force: true});
 }

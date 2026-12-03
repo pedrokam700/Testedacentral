@@ -7,7 +7,7 @@
 - O HEAD da PR #98 avançou durante o trabalho para `4da4e971`. O diff acrescenta 46 linhas em um teste de reprodução do Dashboard de reuso. O código do produto segue igual ao SHA qualificado.
 - Base de trabalho atual `a07c5e260655c7c1a5fe070598cfb7d549b798c0`, com cinco gates sintéticos concluídos e artefato 15645015233 vinculado à execução Windows. Incorpora correções de nomes/duplicidade no Dashboard de reuso e preserva a resolução anterior nas demais telas. O SHA do anexo e a instalação do posto permanecem sem confirmação. [Qualificação Windows](https://github.com/pedrokam700/Central-de-Controle-/actions/runs/46949379288)
 - A última release principal aponta para `b283b176`. O trabalho pós-release da PR #98 inclui histórico de componentes, paginação 3028 integral, recuperação de extrações, retomada por evidência, reuso, campos técnicos e projeção canônica v15.
-- A referência do código API é o commit deste diretório. Use `git log -1 -- migracao-api` no Testedacentral para recuperar o SHA. O primeiro checkpoint publicado foi `a21f42558fccccff6783aaa97ba1cc43b3f9abe0`. O build gera `dist/api-build.json` com a base Python, a edição e a política de publicação.
+- A migração integral está na [PR #1 do Testedacentral](https://github.com/pedrokam700/Testedacentral/pull/1). O primeiro checkpoint publicado foi `a21f42558fccccff6783aaa97ba1cc43b3f9abe0`. A coleta e persistência 3028 de laboratório entraram em `0fd02b458fbc6abcc98ccbb898a3b706d60ae950`. O manifesto `dist/api-build.json` registra o SHA da base, o commit API, a presença de alterações locais e a política de publicação.
 
 ## Fronteiras do agente
 
