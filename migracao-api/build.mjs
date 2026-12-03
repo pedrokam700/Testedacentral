@@ -49,6 +49,21 @@ try {
   await replace('app.js', /createMesIntegration\(state\.ames,firestoreTransport\(\{[^}]+\}\),/, 'createMesIntegration(state.ames,null,');
   await replace('app.js', /const ADMIN_EMAIL = '[^']+';/,
     "const ADMIN_EMAIL = (await import('./ames/api-migration/experimental-firebase.mjs')).adminEmail;");
+  await replace('ames/agent-client.mjs', /if\(!response\.ok\)throw new Error\(`Agente: HTTP \$\{response\.status\}\x60\);/,
+    "if(!response.ok){const problem=await response.json().catch(()=>null);throw Error(problem?.error||'Central API · HTTP '+response.status);}");
+  await replace('ames/console-sn-offline-fastlane.mjs', /^import /,
+    "import {localRequest} from './api-migration/local-client.mjs';\nimport ");
+  await replace('ames/console-sn-offline-fastlane.mjs', /await fetch\(AGENT_URL/,
+    'await localRequest(AGENT_URL');
+  await replace('ames/console-sn-offline-fastlane.mjs', /const TOKEN_KEY='[^']+';/,
+    "const TOKEN_KEY='central.api.no-workstation-token';");
+  await replace('ames/console-sn-offline-fastlane.mjs', /LOCAL_SQLITE/g,'LOCAL_API');
+  await replace('ames/console-3012-fastlane.mjs', /^import /,
+    "import {localRequest} from './api-migration/local-client.mjs';\nimport ");
+  await replace('ames/console-3012-fastlane.mjs', /await fetch\(AGENT_URL/,
+    'await localRequest(AGENT_URL');
+  await replace('ames/console-3012-fastlane.mjs', /const TOKEN_KEY='[^']+';/,
+    "const TOKEN_KEY='central.api.no-workstation-token';");
   await replace('ames/agent-client.mjs', /const workstationToken=bootstrapAgentToken\(agentToken\);/,
     'const workstationToken=agentToken;');
   await replace('ames/agent-client.mjs', /const agentBase=\[[\s\S]+?:AGENT_URL;/,
@@ -56,7 +71,7 @@ try {
   await replace('ames/agent-client.mjs', /const canOpenOfficial=.*;\n  const canPairFromOfficial=.*;/,
     'const canOpenOfficial=()=>false;\n  const canPairFromOfficial=()=>false;');
   // Keep the existing offline shell and notifications on the separate origin.
-  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','storage','production-proof','production-capture','project-production','production-http'];
+  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','storage','production-proof','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace'];
   const cacheVersion = createHash('sha256').update(baseline.sha).update(await readFile(new URL(import.meta.url)));
   for (const file of workerFiles) cacheVersion.update(await readFile(join(here,'overlay',file+'.mjs')));
   await replace('sw.js', /^const CACHE_REVISION=[^;]+;/m,
@@ -72,13 +87,22 @@ try {
   await replace('offline-bootstrap.mjs', /await import\('\.\/core\/central-roundtrip\.mjs'\);\s*void import\('\.\/ames\/release-login-link\.mjs'\);/,
     "await import('./ames/api-migration/edition.mjs');");
   await replace('index.html', /<title>[^<]+<\/title>/, '<title>Central de Trabalho · edição API</title>');
+  const retiredHost = JSON.parse(await readFile(join(input,'ames','agent','config.example.json'))).ames_host;
+  if (typeof retiredHost!=='string' || !/^\d+(?:\.\d+){3}$/.test(retiredHost))throw Error('Endereço da base não identificado.');
+  for (const name of ['ames/advanced-view.mjs','ames/console-i18n-extra.mjs','ames/console-network-fastlane.mjs']) {
+    const file=join(app,name);
+    const source=await readFile(file,'utf8');
+    await writeFile(file,source.replaceAll(retiredHost,'host MES configurado'));
+  }
   await replace('ames/console-view.mjs', /const LOCAL_CENTRAL_HREF = .*;/, "const LOCAL_CENTRAL_HREF = './';");
   await replace('ames/console-view.mjs', /preparation=createPreparationView\([^;]+;preparation.render\(\);/,
     "preparation=null;root.querySelector('[data-console-setup]')?.remove();");
   await replace('ames/console-view.mjs', /Agente local conectado\$\{a\.agent_build/,
     'Armazenamento API local ${a.agent_build');
-  await replace('ames/console-view.mjs', /import \{withHistoricalTrends\}/, "import {mountProof} from './api-migration/proof.mjs';\nimport {withHistoricalTrends}");
-  await replace('ames/console-view.mjs', /ensure\(active\)\?\.render\(\);/, "ensure(active)?.render(); if(active==='monitor')mountProof(root.querySelector('[data-api-proof]'),store);");
+  await replace('ames/console-view.mjs', /import \{withHistoricalTrends\}/, "import {mountProof} from './api-migration/proof.mjs';\nimport {renderApiSnEvidence} from './api-migration/sn-evidence.mjs';\nimport {withHistoricalTrends}");
+  await replace('ames/console-view.mjs', /ensure\(active\)\?\.render\(\);/, "ensure(active)?.render(); if(active==='monitor')mountProof(root.querySelector('[data-api-proof]'),store); if(active==='sn')renderApiSnEvidence(root.querySelector('[data-api-sn-evidence]'),store);");
+  await replace('ames/console-view.mjs', /<section data-sn-live><\/section>/,
+    '<section data-sn-live></section><section data-api-sn-evidence></section>');
   await replace('ames/console-view.mjs', /<section data-monitor-lines><\/section>/,
     '<section data-monitor-lines></section><section class="mes-context-panel" data-api-proof></section>');
   await cp(join(here, 'bridge'), join(output, 'conector-api'), {recursive: true});
@@ -88,7 +112,12 @@ try {
   await writeFile(join(output, 'conector-api', 'mes-client.js'), client.replace(/^export /gm, '')
     .replace('signal: AbortSignal.timeout(20000)', 'signal: AbortSignal.any([AbortSignal.timeout(20000), deadline])')
     .replace('async function page(path, format, payload)', 'const deadline = AbortSignal.timeout(25000);\n  async function page(path, format, payload)'));
-  await cp(join(prototype, 'mes-tab.js'), join(output, 'conector-api', 'mes-tab.js'));
+  const grid = await readFile(join(here,'overlay','production-http.mjs'),'utf8');
+  await writeFile(join(output,'conector-api','grid-client.js'), grid.replace(/^export /gm,''));
+  // The standard distribution never includes a private endpoint contract.
+  const approved = process.argv.includes('--private-3028') ? JSON.parse(await readFile(join(here,'3028.local.json'))) : null;
+  await writeFile(join(output,'conector-api','approved-3028.mjs'), 'export const approved3028='+JSON.stringify(approved)+';\n');
+  await cp(join(here, 'bridge','mes-tab.js'), join(output, 'conector-api', 'mes-tab.js'));
   const apiRevision = git(['-C', here, 'rev-parse', 'HEAD']);
   const workingChanges = git(['-C', here, 'status', '--porcelain', '--', '.', '../central-mes-api']);
   await writeFile(join(output, 'api-build.json'), JSON.stringify({

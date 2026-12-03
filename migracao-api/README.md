@@ -20,3 +20,9 @@ Com a tela nativa **3028** aberta, o botão **Salvar configuração das grades 3
 - `node --test test/*.test.mjs` verifica as quatro grades e a comparação de populações.
 - Com Playwright instalado e o servidor em execução, `node test/native-console.browser.mjs` verifica as nove telas, o armazenamento persistente e a verificação 3028 simulada. O teste usa uma sessão sintética e inicia sem configuração Firebase.
 - `node compare.mjs python.local.json api.local.json mes.local.json` compara exportações normalizadas para o mesmo escopo. Cada arquivo deve conter `source`, `scope` com `line`, `start`, `end` e `observation`, e `records` com as seções comparáveis. Use a mesma observação somente após comprovação de que as leituras referem-se à mesma geração. A saída contém contagens, sem valores dos registros.
+
+## Pacote portátil Windows
+
+Use `01_ABRIR_CENTRAL_API.cmd` no ZIP de laboratório. O runtime acompanha o pacote. No Windows, `firebase.local.json` fica em `%LOCALAPPDATA%\Central-Trabalho-API`. O perfil Edge dedicado mantém o armazenamento da edição API entre versões. Veja [homologação e atualização](HOMOLOGACAO.md) e a [matriz de equivalência](EQUIVALENCIA.md).
+
+O build público não inclui contratos privados. Um build interno de bancada pode incluir um perfil 3028 conferido em `3028.local.json` com `schema` e `routes` para as quatro grades, usando `node build.mjs /caminho/do/clone --private-3028`. O perfil exige aprovação explícita por grade. A ferramenta de pacote público recusa esse build. Metadados observados no navegador não equivalem a contrato confirmado.

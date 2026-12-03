@@ -1,6 +1,7 @@
 import {CANONICAL_SCHEMA, DATASETS} from '../data/canonical.mjs';
 import {LINE_IDS} from '../data/contract.mjs';
 import {SCHEDULER_POLICY} from '../data/agent-contract.mjs';
+import {readLocal} from './local-reads.mjs';
 import {matchesReadingPeriod, readingPeriod} from '../data/reading-period.mjs';
 
 const json = (value, status=200) => Response.json(value, {status});
@@ -9,23 +10,50 @@ const head = payload => {
   return api_3028 ? {...metadata,api_3028:{counts:api_3028.counts}} : metadata;
 };
 
-export function createAgentFetch(open, {now=()=>new Date()}={}) {
+export function createAgentFetch(open, {now=()=>new Date(), getJobs=()=>null}={}) {
   return async (input, options={}) => {
     options.signal?.throwIfAborted();
     const url = new URL(input);
     const path = url.pathname.replace(/^\/ames-api(?=\/)/, '');
-    if (path === url.pathname || (options.method || 'GET') !== 'GET') return json({}, 501);
+    if (path === url.pathname) return json({}, 501);
     const storage = await open();
     options.signal?.throwIfAborted();
     const args = url.searchParams;
+    const jobs=await getJobs();
+    const method=options.method||'GET';
+    if(method==='POST'){
+      if(path==='/3012/query'||path==='/repairs/refresh')return json({error:'Contrato HTTP da 3012 ainda não confirmado.'},501);
+      if(!jobs)return json({error:'Sessão de consultas indisponível.'},503);
+      const body=JSON.parse(options.body||'{}');
+      try {
+        if(path==='/sn-lookup')return json(await jobs.sn(body));
+        if(path==='/runs')return json(await jobs.production(body));
+        if(path==='/deep-trace')return json(await jobs.trace(body));
+        if(path==='/monitor/start'||path==='/monitor/stop')return json(await jobs.monitor(path.endsWith('/start'),body));
+        const cancel=/^\/jobs\/([A-Za-z0-9_-]+)\/cancel$/.exec(path);
+        if(cancel)return json(await jobs.cancel(cancel[1]));
+      }catch(error){return json({error:error.message},422);}
+      return json({error:'Operação ainda não migrada.'},501);
+    }
+    if(method!=='GET')return json({},405);
     if (path === '/ready') return json({agent_build:'Central API'});
     if (path === '/health') return json({agent_build:'Central API',agent_version:'0.5.23',
       mes_scheduler:{policy:SCHEDULER_POLICY},setup_complete:false});
     if (path === '/v2/capabilities') return json({schema:CANONICAL_SCHEMA,native_console:true,cursor:true,
-      revision:true,process_timeline:false,source_id:storage.sourceId});
+      revision:true,process_timeline:!!jobs,component_history:!!jobs,source_id:storage.sourceId});
     if (path === '/config') return json({configured_lines:LINE_IDS,production_day_start:'07:00',timezone:'America/Sao_Paulo'});
-    if (path === '/monitor') return json({enabled:false});
-    if (path === '/jobs' || path === '/v2/history-candidates') return json(path === '/jobs'?{jobs:[]}:{candidates:[]});
+    if(path==='/3012/capability')return json({factory_validated:false,ames_start_date:null,status:'catalog_contract_pending'});
+    if(path==='/deep-trace/pending')return json({jobs:(await jobs?.list()||[]).filter(j=>j.kind==='deep_trace'&&['queued','running','cancelling'].includes(j.status)).map(({checkpoints,result,...job})=>job)});
+    if (path === '/monitor') return json(await storage.localGet('setting','monitor') || {enabled:false});
+    if(path==='/jobs')return json({jobs:(await jobs?.list()||[]).map(({checkpoints,result,...job})=>job)});
+    if(path==='/v2/history-candidates')return json({candidates:[]});
+    const jobId=/^\/jobs\/([A-Za-z0-9_-]+)$/.exec(path);
+    if(jobId){
+      const job=await jobs?.lookup(jobId[1]);
+      return job ? json(job) : json({},404);
+    }
+    const local=await readLocal(storage,path,args);
+    if(local!==undefined)return local instanceof Response?local:json(local||{},local?200:404);
     if (path === '/v2/snapshots') {
       const today = readingPeriod('today',{now:now()});
       const snapshots = await Promise.all(LINE_IDS.map(async line =>

@@ -1,4 +1,5 @@
 import {profileFromCatalog} from './profile.mjs';
+import {operations} from './allowed.mjs';
 
 // Pin the reviewed private artifact by digest. The published source contains
 // no internal host, URL or source contract values.
@@ -18,7 +19,7 @@ catalog.onchange=async()=>{
     if (digest!==approvedDigest) throw Error('Selecione a revisão do catálogo indicada no guia desta edição.');
     const profile=profileFromCatalog(JSON.parse(new TextDecoder().decode(bytes)));
     if (catalog.files[0]!==file) return;
-    pending={origin:profile.origin,paths:{production:profile.paths.production}};
+    pending={origin:profile.origin,paths:Object.fromEntries(operations.map(op=>[op,profile.paths[op]]))};
     status.textContent='Catálogo conferido.';
     connect.disabled=false;
   } catch(error) { if(catalog.files[0]===file)status.textContent=error.message; }
@@ -33,7 +34,7 @@ connect.onclick=async()=>{
     if (!await chrome.permissions.request({origins:[origin.protocol+'//'+origin.hostname+'/*']}))
       throw Error('Acesso ao endereço do MES não concedido.');
     const script={id:'ames-api-proof',matches:[origin.protocol+'//'+origin.hostname+'/asymes/*'],
-      js:['mes-client.js','mes-tab.js'],runAt:'document_idle'};
+      js:['mes-client.js','grid-client.js','mes-tab.js'],runAt:'document_idle'};
     const registered=await chrome.scripting.getRegisteredContentScripts({ids:[script.id]});
     if (registered.length) await chrome.scripting.updateContentScripts([script]);
     else await chrome.scripting.registerContentScripts([script]);

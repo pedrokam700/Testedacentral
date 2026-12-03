@@ -1,28 +1,7 @@
+import {appendBackupControls} from './backup-controls.mjs';
+import {browserQuery} from './connector.mjs';
 const storageByStore = new WeakMap();
 export function registerProofStorage(store, getStorage) { storageByStore.set(store,getStorage); }
-
-function askMes(filters, signal) {
-  return new Promise((resolve,reject) => {
-    const id=crypto.randomUUID();
-    const finish=(error, data)=>{
-      clearTimeout(timer);
-      removeEventListener('message',listener);
-      signal.removeEventListener('abort',cancel);
-      if (error) reject(error); else resolve(data);
-    };
-    const cancel=()=>finish(new DOMException('Sessão encerrada','AbortError'));
-    const listener=event=>{
-      if (event.source!==window || event.origin!==location.origin ||
-          event.data?.channel!=='central-api-result' || event.data.id!==id) return;
-      const data=event.data.result;
-      finish(data?.error ? Error(data.error) : null, data?.rows);
-    };
-    const timer=setTimeout(()=>finish(Error('O conector API não respondeu. Verifique a configuração e a sessão do MES.')),30000);
-    addEventListener('message',listener);
-    signal.addEventListener('abort',cancel,{once:true});
-    window.postMessage({channel:'central-api-read',id,filters},location.origin);
-  });
-}
 
 export function mountProof(root,store) {
   if (!root || !storageByStore.has(store)) return;
@@ -41,6 +20,7 @@ export function mountProof(root,store) {
   status.setAttribute('role','status');
   status.textContent='Verificação do resumo com a linha e o período selecionados.';
   root.append(button,status);
+  appendBackupControls(root,storageByStore.get(store));
   const {start,end}=period;
   const remembered=async()=>{
     const db=await storageByStore.get(store)();
@@ -57,7 +37,7 @@ export function mountProof(root,store) {
     try {
       const lease=store.sessionGeneration();
       const db=await getStorage();
-      const rows=await askMes({line,start,end},AbortSignal.timeout(31000));
+      const {rows}=await browserQuery('production',{line,start,end},{signal:AbortSignal.timeout(33000)});
       if (lease!==store.sessionGeneration() || db!==await getStorage()) return;
       if (!Array.isArray(rows) || rows.some(row=>row?.lineId!==line)) throw Error('O resumo retornou fora do escopo solicitado.');
       const readAt=new Date().toISOString();

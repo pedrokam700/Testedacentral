@@ -113,7 +113,7 @@ try {
   await page.locator('[data-console-view="monitor"]').evaluate(item=>item.click());
   await page.evaluate(()=>{
     addEventListener('message',event=>{
-      if (event.data?.channel!=='central-api-read')return;
+      if (event.data?.channel!=='central-api-read' || event.data.operation!=='production')return;
       const {id,filters}=event.data;
       window.postMessage({channel:'central-api-result',id,result:{rows:[{lineId:filters.line,qty:'100',fpy:'95%',totalDefectQty:5}]}},location.origin);
     });
@@ -128,6 +128,113 @@ try {
     try {return (await db.latestProof(store.context().line_id||store.preferredLine(),period.start,period.end)).count;}
     finally {db.close();}
   }),1);
+  await page.evaluate(()=>{
+    addEventListener('message',event=>{
+      if(event.data?.channel!=='central-api-read'||event.data.operation==='production')return;
+      const {id,operation,filters}=event.data;
+      const fixtures={
+        materials:[{sn:'TEST-PART',autCmf2:filters?.sn,matId:'TEST-CODE',bindStatus:'Y',createTime:'20240101140000'}],
+        shifts:[{key1:'TEST-SHIFT'}],
+        debug:[{lotId:filters?.sn,defectHistSeq:3,defectCode:'TEST-2114',defectDescription:'Teste debug'}],
+        process:[{lotId:filters?.sn,histSeq:4,workingOperCode:'LAB',tranTime:'20240101150203',tranUserId:'LAB-1',tranUser:'Operador Teste'}]
+      };
+      window.postMessage({channel:'central-api-result',id,result:{rows:fixtures[operation]||[]}},location.origin);
+    });
+    document.querySelector('[data-console-view="sn"]').click();
+    document.querySelector('[data-sn-form] input[name="sn"]').value='TEST-BOARD';
+    document.querySelector('[data-sn-run]').click();
+  });
+  await page.waitForFunction(()=>window.caseData.store.agent().job?.status==='done');
+  await page.waitForFunction(()=>document.querySelector('[data-api-sn-evidence]')?.textContent.includes('TEST-2114'));
+  const jobs=await page.evaluate(async()=>{
+    const {integration}=window.caseData;
+    const client=integration.client;
+    const page=await client.savedSnHistory({sn:'TEST-BOARD'});
+    const entry=await client.openSavedSnHistory(page.items[0]);
+    const names=await client.cachedReuseTechnicianNames({source_id:window.caseData.store.agent().capabilities.source_id,
+      users:['LAB-1']});
+    const cached=await client.cached3022Operators({sn:'TEST-BOARD'});
+    return {history:page.items.length,code:entry.result.api_evidence.debug[0].defect_code,
+      unknownClock:entry.result.api_evidence.debug[0].defect_time===null,
+      name:names[0]?.operator_name,cachedCount:cached.length};
+  });
+  assert.deepEqual(jobs,{history:1,code:'TEST-2114',unknownClock:true,name:'Operador Teste',cachedCount:1});
+  const operation=await page.evaluate(async()=>{
+    const {createJobEngine}=await import('./ames/api-migration/jobs.mjs');
+    const {openStorage}=await import('./ames/api-migration/storage.mjs');
+    const db=await openStorage('portable-job-lab');
+    const scopes=[];
+    const grades=['summary','classification','grouped','detail'];
+    const schema=Object.fromEntries(grades.map(grade=>[grade,{approved:true,limit:10,lineField:'lineId'}]));
+    const reads=async(op,filters)=>{
+      if(op==='capabilities')return {configured:true,production:schema};
+      if(op==='grid-3028'){
+        const {grade,params}=filters;
+        scopes.push([grade,params.lineId,params.prodModel??null]);
+        const row={lineId:params.lineId,lotId:'TRACE-PCBA',productModel:'TRACE-MODEL',defectCode:'F-1',
+          defectTime:'2024-01-01T10:00:00-03:00',timeZone:10};
+        const evidence={summary:[{...row,qty:'10',fpy:'90%',totalDefectQty:1}],classification:[{...row,qty:10}],
+          grouped:[{...row,qty:1}],detail:[row]}[grade];
+        return {total:evidence.length,rows:evidence,request:params};
+      }
+      if(op==='materials'){
+        const current={sn:'TRACE-MATERIAL',autCmf2:'TRACE-PCBA',matId:'TRACE-CODE',bindStatus:'Y',createTime:'20240101090000'};
+        const prior={...current,autCmf2:'TRACE-OLD-BOARD',bindStatus:'N',createTime:'20231231220000',updateTime:'20240101080000'};
+        return {rows:filters.sn==='TRACE-PCBA'?[current]:[current,prior,{...prior,matId:'DIFFERENT-PART',autCmf2:'NO-MATCH'}]};
+      }
+      if(op==='shifts')return {rows:[{key1:'SHIFT'}]};
+      if(op==='debug')return {rows:[{lotId:filters.sn,defectHistSeq:8,defectCode:'F-OLD'}]};
+      if(op==='process')return {rows:[{lotId:filters.sn,histSeq:1,workingOperCode:'TST',tranTime:'20240101090200'}]};
+      throw Error('Fixture inesperada');
+    };
+    const engine=createJobEngine(db,reads);
+    try {
+      const body={preset:'custom',lines:['TAN10103'],start_at:'2024-01-01T07:00',end_at:'2024-01-02T07:00',request_id:'production'};
+      await engine.production(body);
+      await engine.production(body);
+      await engine.runAvailable();
+      const [base]=await db.list('TAN10103');
+      await engine.trace({request_id:'trace',trace_mode:'full',snapshot_targets:{
+        TAN10103:{source_id:db.sourceId,snapshot_id:base.snapshot_id,snapshot_revision:base.snapshot_revision,content_hash:base.content_hash}
+      }});
+      await engine.runAvailable();
+      const [future,prior]=await db.list('TAN10103');
+      await engine.production({...body,request_id:'repeat'});
+      await engine.runAvailable();
+      const originalTrace=await engine.lookup('trace');
+      await engine.sn({sn:'RESUME-TEST',request_id:'queued'});
+      await engine.cancel('queued');
+      await engine.runAvailable();
+      return {grades:scopes.length,saved:(await db.list('TAN10103')).length,
+        stableId:prior.datasets.defects[0].occurrence_id===future.datasets.defects[0].occurrence_id,
+        matches:future.datasets.material_reuse[0]?.previous_pcbas,
+        historicalTime:future.datasets.pcba_history[0]?.defect_time,
+        process:future.datasets.process_timeline[0]?.event_time,
+        status:originalTrace.status,cancelled:(await engine.lookup('queued')).status};
+    } finally {engine.stop();db.close();}
+  });
+  assert.deepEqual(operation,{grades:16,saved:2,stableId:true,matches:['TRACE-OLD-BOARD'],
+    historicalTime:null,process:'2024-01-01T09:02:00',status:'done',cancelled:'cancelled'});
+  await context.setOffline(true);
+  assert.equal(await page.evaluate(async()=>{
+    const r=await window.caseData.integration.client.savedSnHistory({sn:'TEST-BOARD'});
+    return r.items.length;
+  }),1);
+  await context.setOffline(false);
+  const backup=await page.evaluate(async()=>{
+    const {openStorage}=await import('./ames/api-migration/storage.mjs');
+    const {encryptBackup,decryptBackup}=await import('./ames/api-migration/backup.mjs');
+    const db=await openStorage('synthetic-lab-user');
+    try {
+      const original=await db.exportBackup();
+      const encrypted=await encryptBackup(original,'fixture passphrase long enough');
+      const archive=await decryptBackup(encrypted,'fixture passphrase long enough');
+      let rejected=false;try {await decryptBackup(encrypted,'incorrect test phrase');}catch{rejected=true;}
+      const {count:restored}=await db.restoreBackup(archive);
+      return {rejected,restored,containsNoSerial:!JSON.stringify(encrypted).includes('TEST-BOARD')};
+    } finally {db.close();}
+  });
+  assert.deepEqual(backup,{rejected:true,restored:5,containsNoSerial:true});
   assert.ok(!external.some(origin=>origin.includes(':8765') || /googleapis|firebaseio|firebaseapp/.test(origin)),external.join(', '));
-  console.log('Chromium: proteção Firebase, nove telas, histórico canônico, quatro grades 3028, retificação e reaparecimento sintéticos, isolamento por conta e reabertura IndexedDB.');
+  console.log('Chromium: proteção Firebase, nove telas, histórico canônico, quatro grades 3028, retificação e reaparecimento sintéticos, fila SN e histórico, backup criptografado, isolamento por conta e reabertura IndexedDB.');
 } finally { await browser.close(); }

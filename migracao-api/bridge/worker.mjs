@@ -1,4 +1,6 @@
 import {inspect3028} from './inspect-3028.mjs';
+import {operations,gridNames} from './allowed.mjs';
+import {approved3028} from './approved-3028.mjs';
 
 const central='http://127.0.0.1:8876/Central-de-Controle-/';
 const settings=chrome.runtime.getURL('config.html');
@@ -18,13 +20,20 @@ async function mesTab(windowId) {
 }
 
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
-  const proof=message?.type==='summary-proof' && sender.frameId===0 && sender.tab && sender.url?.split(/[?#]/)[0]===central;
+  const proof=message?.type==='central-api-query' && sender.frameId===0 && sender.tab && sender.url?.split(/[?#]/)[0]===central;
   const inspect=message?.type==='inspect-3028' && sender.url===settings && Number.isSafeInteger(message.windowId);
   if(!proof && !inspect) return;
   async function read(){
     if (busy) throw Error('Já há uma verificação 3028 em andamento.');
     busy=true;
     try {
+      if (proof && message.operation==='capabilities') {
+        const {profile}=await chrome.storage.local.get('profile');
+        return {configured:!!profile, production:profile && approved3028 ? approved3028.schema : null};
+      }
+      if (proof && !operations.includes(message.operation) && message.operation!=='grid-3028') throw Error('Consulta não autorizada.');
+      if (proof && message.operation==='grid-3028' &&
+          (!approved3028 || !gridNames.includes(message.filters?.grade))) throw Error('Contratos integrais da 3028 pendentes.');
       const tab=await mesTab(proof?sender.tab.windowId:message.windowId);
       if(inspect) {
         const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',func:inspect3028});
@@ -32,7 +41,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         return {receipt:execution.result};
       }
       try {
-        return await chrome.tabs.sendMessage(tab.id,{type:'query-mes',operation:'production',filters:message.filters},{frameId:0});
+        return await chrome.tabs.sendMessage(tab.id,{type:'query-mes',operation:message.operation,
+          filters:message.filters,reviewed:message.operation==='grid-3028'?approved3028.routes:null},{frameId:0});
       } catch { throw Error('Recarregue a aba autenticada do A-MES para ativar o conector.'); }
     } finally {busy=false;}
   }

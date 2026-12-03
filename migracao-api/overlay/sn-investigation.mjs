@@ -1,0 +1,123 @@
+import {factoryWallMinute} from '../data/history.mjs';
+
+const txt=value=>typeof value==='string' || typeof value==='number' ? String(value).trim() : '';
+const stamp=value=>{
+  const text=txt(value);
+  return /^\d{14}$/.test(text) ? text.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/,'$1-$2-$3T$4:$5:$6') : text || null;
+};
+
+export const exactLinks=(rows,{sn,code})=>rows.filter(row=>txt(row.sn)===sn && txt(row.matId)===code);
+
+export function projectPassages(rows,sn) {
+  return rows.filter(row=>!txt(row.lotId) || txt(row.lotId)===sn).map(row=>({
+    pcba_sn:sn,hist_seq:row.histSeq ?? null,operation_code:txt(row.workingOperCode),
+    operation_name:txt(row.workingOper),station:txt(row.station),event_time:stamp(row.tranTime),
+    line:txt(row.lineCodeNew),shift:txt(row.shiftEnglish),
+    operator_id:txt(row.tranUserId),operator_name:txt(row.tranUser || row.tranUserName)
+  }));
+}
+
+export function projectDebug(rows,sn) {
+  const unique=new Map();
+  for(const row of rows) {
+    if(txt(row.lotId)!==sn || !/^\d+$/.test(txt(row.defectHistSeq)))continue;
+    const entry={pcba_sn:sn,hist_seq:txt(row.defectHistSeq),defect_code:txt(row.defectCode),
+      defect_desc:txt(row.defectDescription),station:txt(row.defectOper),material_id:txt(row.defectMaterialId),
+      repair_status:txt(row.repairStatus),defect_time:null};
+    const old=unique.get(entry.hist_seq);
+    if(old && JSON.stringify(old)!==JSON.stringify(entry))throw Error('A 2114 devolveu dois registros diferentes com a mesma sequência.');
+    unique.set(entry.hist_seq,entry);
+  }
+  return [...unique.values()].sort((a,b)=>Number(a.hist_seq)-Number(b.hist_seq));
+}
+
+function cycle(row) {
+  const bind=stamp(row.createTime);
+  const end=txt(row.bindStatus)==='N' ? stamp(row.updateTime) : null;
+  const start=factoryWallMinute(bind), stop=factoryWallMinute(end);
+  return {pcba_sn:txt(row.autCmf2),material_sn:txt(row.sn),line:txt(row.lineId),model:txt(row.productModel),
+    part_number:txt(row.matId),iss_status_now:txt(row.bindStatus),
+    bind_time_utc:start ? bind : null,unbind_time_utc:stop && start && stop>=start ? end : null};
+}
+
+function cyclesOf(rows) {
+  const grouped=new Map();
+  for(const row of rows) {
+    const entry=cycle(row);
+    if(!entry.pcba_sn)continue;
+    const id=JSON.stringify([entry.pcba_sn,entry.material_sn,entry.part_number,entry.bind_time_utc,entry.unbind_time_utc,entry.iss_status_now]);
+    const old=grouped.get(id);
+    grouped.set(id,{...entry,event_count:(old?.event_count||0)+1});
+  }
+  return [...grouped.values()].sort((a,b)=>(factoryWallMinute(a.bind_time_utc)||'').localeCompare(factoryWallMinute(b.bind_time_utc)||''));
+}
+
+export function createSnInvestigator(read,{maxBoards=12,maxShifts=20}={}) {
+  return async function investigate({sn,lookup_mode='sn',include_3012=false}, {checkpoint,signal}) {
+    const warnings=[];
+    const call=async(op,filters)=>{
+      const key=JSON.stringify([op,filters.sn||'',filters.shift||'']);
+      try{return await checkpoint(key,async()=>{
+        const data=await read(op,filters,{signal});
+        if(!Array.isArray(data?.rows))throw Error('Lista não confirmada.');
+        return data.rows;
+      });}
+      catch(error){
+        signal.throwIfAborted();
+        warnings.push(({materials:'3074',shifts:'2114 · turnos',debug:'2114',process:'3022'})[op]+' · '+error.message);
+        return null;
+      }
+    };
+    const materialRows=await call('materials',{sn});
+    const exact=materialRows?.filter(row=>txt(row.sn)===sn && txt(row.matId))||[];
+    const boardLinks=materialRows?.filter(row=>txt(row.autCmf2)===sn && txt(row.sn) && txt(row.matId))||[];
+    const isComponent=lookup_mode==='component'||(exact.length>0 && boardLinks.length===0);
+    const process=isComponent?null:await call('process',{sn});
+    const shifts=await call('shifts',{});
+    const keys=[...new Set((shifts||[]).map(r=>txt(r.key1)).filter(Boolean))];
+    if(keys.length>maxShifts)warnings.push('2114 · parte dos turnos excede o limite de consulta.');
+    const debug=async(board)=>{
+      const rows=[];
+      let complete=keys.length>0 && keys.length<=maxShifts;
+      for(const shift of keys.slice(0,maxShifts)){
+        const result=await call('debug',{sn:board,shift});
+        if(result)rows.push(...result);
+        else complete=false;
+      }
+      try{return {rows:projectDebug(rows,board),complete};}
+      catch(error){warnings.push(error.message);return {rows:[],complete:false};}
+    };
+    if(include_3012)warnings.push('3012 · contrato HTTP integral em validação.');
+    const result={sn,lookup_mode,detected_type:null,warnings,summary:{local_only:true}};
+    if(!isComponent){
+      const observed=await debug(sn);
+      if(process?.length || boardLinks.length || observed.rows.length)result.detected_type='PCBA';
+      const passages=process===null ? null : projectPassages(process,sn);
+      if(passages)result.trace_3022={status:'complete',process_passages:passages};
+      if(boardLinks.length)result.trace_3074={status:'partial',query:{rows:boardLinks.map(cycle)},reused_components:[]};
+      // An ordered 2114 record does not prove the failure of the current physical mounting.
+      result.api_evidence={debug:observed.rows,debug_complete:observed.complete,bindings:cyclesOf(boardLinks)};
+      return result;
+    }
+    const codes=[...new Set(exact.map(row=>txt(row.matId)))];
+    if(codes.length!==1){
+      warnings.push(codes.length?'3074 · mais de um código para este SN. Vínculos não combinados.':'3074 · código exato da peça indisponível.');
+      return result;
+    }
+    const cycles=cyclesOf(exactLinks(exact,{sn,code:codes[0]}));
+    const boards=[...new Set(cycles.map(row=>row.pcba_sn))];
+    const observed=new Map();
+    for(const board of boards.slice(0,maxBoards))observed.set(board,await debug(board));
+    const unresolved=boards.filter(board=>!observed.get(board)?.complete);
+    result.detected_type='MATERIAL_SN';
+    result.resumable=unresolved.length>0 && boards.length<=maxBoards;
+    result.component_progress={identified:boards.length,completed:boards.length-unresolved.length,repairs_pending:include_3012?boards:[]};
+    result.material_investigation={query_material_sn:sn,coverage:'partial',known_use_count:null,
+      distinct_pcba_count:boards.length,omitted_pcba_count:Math.max(0,boards.length-maxBoards),
+      observed_cycles:cycles.map(entry=>({...entry,use_number:null,
+        history_coverage:observed.get(entry.pcba_sn)?.complete?'complete':'partial',
+        failures:(observed.get(entry.pcba_sn)?.rows||[]).map(row=>({...row,temporal_relation:'unknown',repairs:[]}))})),
+      failure_links:{proven:[],candidates:[],excluded:[]},recurrences:[]};
+    return result;
+  };
+}

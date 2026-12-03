@@ -1,18 +1,22 @@
 import {createAgentClient} from '../agent-client.mjs';
 import {createAgentFetch} from './agent-fetch.mjs';
 import {openStorage} from './storage.mjs';
+import {setLocalTransport} from './local-client.mjs';
+import {createJobEngine} from './jobs.mjs';
+import {browserQuery} from './connector.mjs';
 import {registerProofStorage} from './proof.mjs';
 
 export function createMesIntegration(store, _remote, {changed=()=>{}}={}) {
   let active;
-  let storage;
+  let storage,jobs;
   const connected = () => {
     if (!storage) throw Error('Sessão da Central API encerrada.');
     return storage;
   };
   registerProofStorage(store,connected);
+  const api=createAgentFetch(connected,{getJobs:()=>jobs});
   const client = createAgentClient(store, {
-    fetcher:createAgentFetch(connected),
+    fetcher:api,
     changed(kind) {
       if (!active) return;
       changed(kind);
@@ -27,6 +31,9 @@ export function createMesIntegration(store, _remote, {changed=()=>{}}={}) {
   const stop = () => {
     active = null;
     client.clear();
+    setLocalTransport(undefined);
+    jobs?.stop();
+    jobs=undefined;
     storage?.then(db => db.close(),()=>{});
     storage = undefined;
   };
@@ -36,8 +43,14 @@ export function createMesIntegration(store, _remote, {changed=()=>{}}={}) {
       if (active === uid) return;
       stop();
       active = uid;
-      storage = openStorage(uid);
-      void client.connect().catch(()=>{});
+      const pending=storage=openStorage(uid);
+      void pending.then(db=>{
+        if(storage!==pending)return;
+        jobs=createJobEngine(db,browserQuery);
+        setLocalTransport(api);
+        jobs.start();
+        return client.connect();
+      }).catch(()=>{});
     },
     async verify() {
       if (!active) return;

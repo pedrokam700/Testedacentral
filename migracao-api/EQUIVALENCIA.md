@@ -1,0 +1,23 @@
+# Matriz de equivalência · Central API
+
+O código das nove telas e do restante da Central vem do mesmo SHA indicado em BASE.json. Cada resultado abaixo descreve a operação disponível na edição API. As provas do laboratório usam respostas sintéticas. As permissões e os dados usados no posto são verificados durante a homologação.
+
+| Função da Central Python | Edição API | Verificação e lacunas |
+| --- | --- | --- |
+| Shell completo, login, atividades, administração e CORA | Código original, SDK local e configuração Firebase dedicada. | As nove telas e a rejeição da configuração de produção passaram no Chromium. Login e dados organizacionais precisam de projeto experimental provisionado. |
+| Monitoramento e 3028 integral | Leitura das quatro grades, confirmação reversa de páginas, snapshots por linha e janela, fila e agendamento a cada 5 minutos ou mais. | Percurso integral exercitado com respostas sintéticas. O pacote público habilita verificação do resumo e inventário de metadados. A coleta integral usa o perfil privado depois de confirmar os contratos. |
+| Falhas, Top 3 e FPY | Seletores e visões da Central sobre o contrato canônico. XLSX separado com dados e proveniência. | Quantidade, defeitos, agrupamento, ocorrências e PCBAs mantêm contadores separados. Desaparecimento e reaparecimento exercitados no histórico sintético. A visualização específica de exclusões e o Excel integral Python ainda exigem comparação. |
+| Consulta por SN, 2114 e processo 3022 | A consulta nativa cria job local. Salva resultado, histórico por hora da consulta e evidência de passagem e operador explicitamente fornecida. | Sequências 2114 mantidas sem inventar horários. Tipos e histórico parcial sinalizados. Validar sessão legítima, seleção dos turnos e semântica de cobertura por turno. |
+| 3074 e histórico incremental de componentes | Correspondência exata de SN e código. Retomada por fonte com cache de 30 minutos e checkpoint durante o job. | O limite local protege consultas extensas. Não há ordinal físico quando não está provado ou união de peças com códigos diferentes. |
+| Rastreabilidade e dashboards de reuso | Jobs Full, Reuso e Processo enriquecem a revisão imutável com 3074, 2114 e 3022. Módulos JS originais interpretam evidências. | Vínculo no relógio da ocorrência e vínculo anterior fechado foram testados. Cobertura de coletas grandes, equivalência da classificação Python, vínculos da própria PCBA e todo reuso das nove telas ainda precisam de homologação. |
+| Processo / AT e reparos 3012 | Passagens 3022, pares explícitos de operador e nome e leitura de candidatos locais comprovados. | A consulta HTTP 3012 permanece bloqueada até confirmação de corpo e resposta. Não atribui autoria 3012 a uma passagem 3022. |
+| Base local e CORA conhecimento | Revisões, histórico, leitura por SN sem MES, catálogo básico, tabelas paginadas, tendências e busca local por código, SN, descrição e modelo. | Busca simples e XLSX API ainda não reproduzem a indexação e todas as planilhas do agente Python. |
+| Fila, cancelamento, retomada e autoagendamento | A fila persiste no IndexedDB. Exclusão mútua por conta entre abas e deduplicação pelo ID. A 3028 grava progresso por linha. | O monitor roda com a Central aberta e visível. A execução desassistida com navegador fechado, política de retry por causa e toda retomada seletiva Python permanecem abertas. |
+| Revisões e backup | Revisões históricas imutáveis, releitura local, backup autenticado AES-GCM, restauração atômica e recusa de conflitos. | Chromium comprovou abertura, idempotência e rejeição de frase secreta incorreta. Teste físico de quota, desempenho e migração longa pendente. |
+| Instalação e publicação | Windows x64 portátil, perfil Edge separado, localhost 8876, configuração própria e publicação A-MES desabilitada. | Runtime verificado por SHA e ZIP inspecionado. A instalação e a simultaneidade de sessões no MES exigem teste no posto. |
+
+## Responsabilidades Python migradas
+
+Transporte das consultas confirmadas, paginação e projeção da 3028 em laboratório, busca por SN, histórico de componentes por código, fila local, checkpoint, monitoramento com tela aberta, rastreio com escopo imutável, revisões, armazenamento, leitura offline da base, exportação XLSX, backup e restauração. Os componentes JavaScript de exibição e classificação permanecem na base compartilhada.
+
+O guardian, as configurações de rede e o atualizador do agente Python pertencem à Central operacional. A edição API tem lançamento portátil próprio. Leitura nativa 3012, consulta integral 3028 de fábrica e paridade de reuso, diagnósticos, buscas e exportações especializadas permanecem pendentes.
