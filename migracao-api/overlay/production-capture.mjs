@@ -42,21 +42,22 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
         const value=await read(grade,params,{signal});
         signal?.throwIfAborted();
         if (!value || Object.entries(params).some(([key,v])=>value.request?.[key]!==v) ||
-            !Number.isSafeInteger(value.total) || value.total<0 || !Array.isArray(value.rows))
+            !(schema[grade].pagination==='single'?value.total===null:Number.isSafeInteger(value.total)&&value.total>=0) ||
+            !Array.isArray(value.rows))
           throw Error(grade+' · resposta sem prova da requisição.');
         return value;
       }
       for (const grade of grades) {
-        const {limit,lineField}=schema[grade];
+        const {limit,lineField,pagination}=schema[grade];
         const first=[await request(grade,1)];
-        const count=Math.max(1,Math.ceil(first[0].total/limit));
+        const count=pagination==='single'?1:Math.max(1,Math.ceil(first[0].total/limit));
         if (count>maxPages) throw Error(grade+' · a janela ultrapassa o limite de páginas.');
         for(let page=2;page<=count;page++) {
           const result=await request(grade,page);
           if(result.total!==first[0].total) throw Error(grade+' · total mudou na paginação.');
           first.push(result);
         }
-        scans[grade]={first,limit,lineField,recheck:new Array(count)};
+        scans[grade]={first,limit,lineField,pagination,recheck:new Array(count)};
       }
       for(const grade of grades.slice().reverse()) {
         const pages=scans[grade].recheck;

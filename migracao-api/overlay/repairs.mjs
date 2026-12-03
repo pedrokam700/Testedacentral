@@ -4,11 +4,11 @@ import {factoryWallMinute} from '../data/history.mjs';
 // missing from the source stays missing, and candidates never become AT proof.
 const aliases={
   pcba_sn:['lotId','sn','sn imei','pcba','pcba sn'],imei:['imei','lotCmf2','sn imei2'],
-  department:['department'],line:['line','lineId'],product_id:['productId','prodId'],
+  department:['department'],line:['lineIdNew','lineId','line'],product_id:['productId','prodId'],
   product_model:['prodModel','productModel','model'],order_id:['orderId'],
   sample_batch_id:['sampleBatchId','batchId'],material_id:['matId','materialId'],
   material_desc:['matDesc','materialDesc'],defect_user:['defectUser'],
-  defect_time:['defectEntryTime','defectTime'],defect_oper:['defectOper','operation','station'],
+  defect_time:['defectEntryTime','defectTime'],defect_oper:['defectOper','oper','operation','station'],
   defect_code:['defectCode'],defect_desc:['defectDesc','defectDescription'],
   defect_category:['defectCategory'],defect_return_category:['defectReturnCategory'],
   defect_material_id:['defectMaterialId'],defect_material_desc:['defectMaterialDesc'],
@@ -38,7 +38,7 @@ export async function projectRepairs(rows,scope){
     const row=Object.fromEntries(Object.entries(aliases).map(([key,names])=>[key,
       names.map(name=>scalar(rawFields.get(field(name)))).find(Boolean)||null]));
     const timestamp=repairClock(row.defect_time);
-    if(row.pcba_sn!==scope.sn || !timestamp || timestamp<boundaries[0] || timestamp>boundaries[1] ||
+    if(row.pcba_sn!==scope.sn || row.defect_time && !timestamp || timestamp && (timestamp<boundaries[0] || timestamp>boundaries[1]) ||
         scope.line && row.line!==scope.line)throw Error('Resultado 3012 fora do SN ou da janela de defeito.');
     for(const [filter,key] of [['model','product_model'],['defect_code','defect_code'],['repair_code','repair_code'],['defect_type','defect_reason_type']]){
       if(scope[filter] && row[key]!==scope[filter])throw Error('Filtro 3012 divergente na resposta.');
@@ -47,7 +47,8 @@ export async function projectRepairs(rows,scope){
     const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body));
     const row_key=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('').slice(0,32);
     const repair_user_name=scalar(rawFields.get('repairusername'));
-    data.set(row_key,{...row,row_key,repair_user_name:row.repair_user && repair_user_name ? repair_user_name : null,source_view:'3012'});
+    data.set(row_key,{...row,row_key,period_evidence:timestamp?'defect_clock':'query_only',
+      repair_user_name:row.repair_user && repair_user_name ? repair_user_name : null,source_view:'3012'});
   }
   return [...data.values()];
 }

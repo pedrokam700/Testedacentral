@@ -144,6 +144,16 @@ function addSpecializedSheets(xlsx,workbook,selected,repairs){
     ['Repair User','repair_user'],['Nome informado','repair_user_name'],['Comentário 3012','repair_comment'],
     ['A6900 na janela 3022','a6900_name'],['Operador A6900 ID','a6900_id']
   ],repairs);
+  const provenance=selected.flatMap(p=>['3028','3074','2114','3022','3012'].map(source=>{
+    const proof=p.source_coverage?.[source];
+    return {line:p.line_id,snapshot:p.snapshot_id,revision:p.snapshot_revision,source,start:p.summary.period.start_at,
+      end:p.summary.period.end_at,coverage:proof?.status||'not_collected',confirmed:proof?.source_complete===true?'Sim':'Não',
+      rows:proof?.stored_rows,hash:p.content_hash};
+  }));
+  sheet('PROVENIENCIA',[
+    ['Linha','line'],['Snapshot','snapshot'],['Revisão','revision'],['Início','start'],['Fim','end'],
+    ['Fonte','source'],['Cobertura','coverage'],['Completude confirmada','confirmed'],['Registros armazenados','rows'],['SHA-256 da revisão','hash']
+  ],provenance);
 }
 
 export async function readLocal(db,path,args){

@@ -133,7 +133,12 @@ try {
       if(event.data?.channel!=='central-api-read'||event.data.operation==='production')return;
       const {id,operation,filters}=event.data;
       const fixtures={
-        materials:[{sn:'TEST-PART',autCmf2:filters?.sn,matId:'TEST-CODE',bindStatus:'Y',createTime:'20240101140000'}],
+        materials:[
+          {sn:'TEST-PART',autCmf2:'TEST-BOARD',matId:'TEST-CODE',bindStatus:'Y',createTime:'20240101140000'},
+          ...(filters?.sn==='TEST-PART'?[{sn:'TEST-PART',autCmf2:'TEST-PREVIOUS',matId:'TEST-CODE',bindStatus:'N',
+            createTime:'20240101100000',updateTime:'20240101130000'},
+            {sn:'TEST-PART',autCmf2:'OTHER-CODE',matId:'DIFFERENT',bindStatus:'N',createTime:'20240101100000',updateTime:'20240101130000'}]:[])
+        ],
         shifts:[{key1:'TEST-SHIFT'}],
         debug:[{lotId:filters?.sn,defectHistSeq:3,defectCode:'TEST-2114',defectDescription:'Teste debug'}],
         process:[{lotId:filters?.sn,histSeq:4,workingOperCode:'LAB',tranTime:'20240101150203',tranUserId:'LAB-1',tranUser:'Operador Teste'}]
@@ -154,11 +159,15 @@ try {
     const names=await client.cachedReuseTechnicianNames({source_id:window.caseData.store.agent().capabilities.source_id,
       users:['LAB-1']});
     const cached=await client.cached3022Operators({sn:'TEST-BOARD'});
+    const {buildLiveSnForensics}=await import('./ames/data/sn-forensics.mjs');
+    const native=buildLiveSnForensics(entry.result);
     return {history:page.items.length,code:entry.result.api_evidence.debug[0].defect_code,
       unknownClock:entry.result.api_evidence.debug[0].defect_time===null,
-      name:names[0]?.operator_name,cachedCount:cached.length};
+      name:names[0]?.operator_name,cachedCount:cached.length,currentUnknown:native.current===null,
+      prior:entry.result.trace_3074.reused_components[0].previous_pcbas};
   });
-  assert.deepEqual(jobs,{history:1,code:'TEST-2114',unknownClock:true,name:'Operador Teste',cachedCount:1});
+  assert.deepEqual(jobs,{history:1,code:'TEST-2114',unknownClock:true,name:'Operador Teste',cachedCount:1,
+    currentUnknown:true,prior:['TEST-PREVIOUS']});
   const operation=await page.evaluate(async()=>{
     const {createJobEngine}=await import('./ames/api-migration/jobs.mjs');
     const {openStorage}=await import('./ames/api-migration/storage.mjs');

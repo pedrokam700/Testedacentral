@@ -5,7 +5,7 @@ A equipe responsável pela integração revisa as evidências da consulta nativa
 ## Evidência necessária
 
 - **3028**. Um diagnóstico das quatro grades e uma consulta de leitura por grade. Confira método, codificação, filtros semânticos, parâmetros `page/start/limit`, envelope e prova de linha em resumo e detalhe. Reconfirme agrupamento e detalhe com a resposta da mesma linha e janela. Uma grade que não apresente dados suficientes deve permanecer pendente.
-- **3012**. Um diagnóstico da grade e a requisição/resposta no MES para um SN e período conhecidos. Confira os campos de SN, início, fim, formato do relógio, paginação e campos de autoria, comentário e horários. O leitor desta revisão aceita o formato de relógio explícito do formulário da Central API. Se o MES exigir outra representação, registre a evidência para adaptar o leitor. A URL da 3012 vem do catálogo.
+- **3012**. A requisição nativa observada usa relógio compacto. Confira o Content-Type da requisição, a paginação e os campos de autoria, comentário e horários antes de assinar. A URL vem do catálogo. Um registro sem relógio de falha fica ligado ao escopo consultado e pode ser exibido como candidato por SN.
 - Guarde metadados no canal privado. Os diagnósticos do conector têm nomes e tipos, sem valores. Se o proxy não expuser a configuração necessária, capture os mesmos metadados manualmente na aba Rede. Preserve a evidência nativa de linha, método e paginação antes de assinar.
 
 ## Conteúdo do JSON revisado
@@ -14,7 +14,11 @@ A equipe responsável pela integração revisa as evidências da consulta nativa
 
 `production` contém `summary`, `classification`, `grouped` e `detail`. Cada grade tem `path`, `method`, `encoding`, `root`, `total`, `pageParam`, `startParam`, `limitParam`, `limit` e `lineField`. O caminho deve ser o da grade nativa na origem da sessão. Resumo e classificação também são vinculados ao catálogo fixado. Os nomes e a codificação precisam coincidir com as evidências. `lineField` só recebe um campo de linha observado, `lineId` ou `lineIdNew`. Para grades que não o informam, use `null`. O coletor rejeita resumo ou detalhe com registros sem prova da linha solicitada.
 
+Somente classificação e agrupamento aceitam `pagination: "single"` e `total: null`. A equipe só assina essa opção após confirmar que a resposta inclui a população inteira sem paginação. A ausência de total merece revisão e por si só mantém a grade pendente.
+
 `repairs` contém `method`, `encoding`, `root`, `total`, `pageParam`, `startParam`, `limitParam`, `limit` e `fields`. `fields` mapeia `sn`, `start_at` e `end_at`. Reenvie `line`, `model`, `defect_code`, `repair_code` e `defect_type` somente quando seus nomes e semântica estiverem revisados. As codificações aceitas nos dois contratos são `query` para GET e `json` ou `form` para POST. O pacote contém apenas metadados, sem valores ou credenciais.
+
+Para o protocolo compacto observado da 3012, use `wire: "compact-factory-v1"` apenas com POST JSON revisado. O leitor converte os limites para o horário da fábrica e aplica os dois parâmetros fixos observados. Os nomes dos filtros vêm dos metadados privados revisados, sem incorporar os valores das consultas.
 
 ## Assinatura
 

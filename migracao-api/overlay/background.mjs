@@ -44,9 +44,13 @@ async function run(){
             engine.start();
           }catch(error){status.textContent=error.message;}
         }
-        if(engine)status.textContent=(await db.localGet('setting','monitor'))?.enabled
-          ? 'Monitor agendado. Consulte os jobs na Central API.'
-          : 'Ative o Monitoramento na Central API para coletar.';
+        if(engine){
+          const monitor=await db.localGet('setting','monitor');
+          status.textContent=!monitor?.enabled?'Ative o Monitoramento na Central API para coletar.':
+            monitor.last_state==='action_required'?'Confira a sessão no MES. O coletor aumentou o intervalo de tentativa.':
+            monitor.failure_streak?'Última coleta incompleta. Consulte o estado na Central API.':
+            'Monitor agendado. Consulte os jobs na Central API.';
+        }
       }else{
         engine?.stop();engine=null;db?.close();db=null;
         status.textContent='Entre na Central API com a conta autorizada para ativar a coleta.';

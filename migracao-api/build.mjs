@@ -68,6 +68,12 @@ try {
     "const {bootstrapUid,adminEmail}=await import('./ames/api-migration/experimental-firebase.mjs');");
   await replace('app.js', /import \{sanitizeLegacyUserMetadata,findLegacyUserMetadata\}/,
     "import {ensureApiProfile,renderCollaborators} from './ames/api-migration/collaborators.mjs';\n    import {sanitizeLegacyUserMetadata,findLegacyUserMetadata}");
+  await replace('app.js', /import \{ensureApiProfile,renderCollaborators\}/,
+    "import {replayOfflineCreation} from './ames/api-migration/offline-write.mjs';\n    import {ensureApiProfile,renderCollaborators}");
+  await replace('app.js', /const request=setDoc\(doc\(db,item\.collection,item\.documentId\),item\.payload\);/,
+    "const ref=doc(db,item.collection,item.documentId);\n        const request=runTransaction(db,tx=>replayOfflineCreation(tx,ref,item.payload,sessionIsCurrent));");
+  await replace('app.js', /\.then\(result=>\{\n        window\.__centralOfflineLegacyPending=result\.legacy_quarantined;/,
+    ".then(async result=>{\n        window.__centralOfflineLegacyPending=result.legacy_quarantined;\n        if(result.failed&&sessionIsCurrent()){const [pending]=await offlineOutbox.pending(uid);if(pending?.lastError)showSaveToast(pending.lastError,'error');}");
   await replace('app.js', /async function ensureUserProfile[\s\S]+?(?=\n    async function migrateLegacyDataOnce)/,
     `async function ensureUserProfile(firebaseUser, legacy=null) {
       return withTimeout(ensureApiProfile(db,firebaseUser,{bootstrapUid,adminEmail},legacy?.name),12000,'Perfil autorizado');
@@ -126,6 +132,12 @@ try {
   await replace('ames/console-sn-offline-fastlane.mjs', /const TOKEN_KEY='[^']+';/,
     "const TOKEN_KEY='central.api.no-workstation-token';");
   await replace('ames/console-sn-offline-fastlane.mjs', /LOCAL_SQLITE/g,'LOCAL_API');
+  await replace('ames/data/sn-forensics.mjs', /const current=currentCycleUnfailed\?null:lastKnown;/,
+    "const sequenceOnly=trace2114?.sequence_only===true;\n  const current=currentCycleUnfailed||sequenceOnly?null:lastKnown;");
+  await replace('ames/data/sn-forensics.mjs', /\.\.\.\(currentCycleUnfailed&&lastKnown\?\[lastKnown\]:\[\]\)/,
+    '...((currentCycleUnfailed||sequenceOnly)&&lastKnown?[lastKnown]:[])');
+  await replace('ames/data/sn-forensics.mjs', /if\(currentCycleUnfailed&&lastKnown\)\{/,
+    'if(currentCycleUnfailed&&!sequenceOnly&&lastKnown){');
   await replace('ames/console-3012-fastlane.mjs', /^import /,
     "import {localRequest} from './api-migration/local-client.mjs';\nimport ");
   await replace('ames/console-3012-fastlane.mjs', /await fetch\(AGENT_URL/,
@@ -139,7 +151,7 @@ try {
   await replace('ames/agent-client.mjs', /const canOpenOfficial=.*;\n  const canPairFromOfficial=.*;/,
     'const canOpenOfficial=()=>false;\n  const canPairFromOfficial=()=>false;');
   // Keep the existing offline shell and notifications on the separate origin.
-  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','storage','production-proof','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators'];
+  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','storage','production-proof','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
   const cacheVersion = createHash('sha256').update(baseline.sha).update(await readFile(new URL(import.meta.url)));
   for (const file of workerFiles) cacheVersion.update(await readFile(join(here,'overlay',file+'.mjs')));
   await replace('sw.js', /^const CACHE_REVISION=[^;]+;/m,
@@ -187,9 +199,10 @@ try {
   await writeFile(join(output,'conector-api','grid-client.js'), grid.replace(/^export /gm,''));
   await cp(join(here, 'bridge','mes-tab.js'), join(output, 'conector-api', 'mes-tab.js'));
   const apiRevision = git(['-C', here, 'rev-parse', 'HEAD']);
+  const extensionVersion=JSON.parse(await readFile(join(output,'conector-api','manifest.json'),'utf8')).version;
   const workingChanges = git(['-C', here, 'status', '--porcelain', '--', '.', '../central-mes-api']);
   await writeFile(join(output, 'api-build.json'), JSON.stringify({
-    baseline:baseline.sha,apiRevision,workingCopyModified:Boolean(workingChanges),edition:'API',mesPublication:false
+    baseline:baseline.sha,apiRevision,extensionVersion,workingCopyModified:Boolean(workingChanges),edition:'API',mesPublication:false
   },null,2)+'\n');
 } finally {
   await rm(input, {recursive: true, force: true});

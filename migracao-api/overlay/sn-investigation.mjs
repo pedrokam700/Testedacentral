@@ -54,7 +54,7 @@ function cyclesOf(rows) {
   return [...grouped.values()].sort((a,b)=>(factoryWallMinute(a.bind_time_utc)||'').localeCompare(factoryWallMinute(b.bind_time_utc)||''));
 }
 
-export function createSnInvestigator(read,{maxBoards=12,maxShifts=20}={}) {
+export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20}={}) {
   return async function investigate({sn,lookup_mode='sn',include_3012=false}, {checkpoint,signal}) {
     const warnings=[];
     const call=async(op,filters)=>{
@@ -89,14 +89,39 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20}={}) {
       try{return {rows:projectDebug(rows,board),complete};}
       catch(error){warnings.push(error.message);return {rows:[],complete:false};}
     };
-    if(include_3012)warnings.push('3012 · contrato HTTP integral em validação.');
     const result={sn,lookup_mode,detected_type:null,warnings,summary:{local_only:true}};
     if(!isComponent){
       const observed=await debug(sn);
       if(process?.length || boardLinks.length || observed.rows.length)result.detected_type='PCBA';
       const passages=process===null ? null : projectPassages(process,sn);
       if(passages)result.trace_3022={status:'complete',process_passages:passages};
-      if(boardLinks.length)result.trace_3074={status:'partial',query:{rows:boardLinks.map(cycle)},reused_components:[]};
+      const materialHistory=[];
+      const observedPrevious=new Map();
+      const exactItems=[...new Map(boardLinks.map(row=>[JSON.stringify([txt(row.sn),txt(row.matId)]),row])).values()];
+      if(exactItems.length>maxParts)warnings.push('3074 · parte dos materiais excede o limite da consulta SN.');
+      for(const item of exactItems.slice(0,maxParts)){
+        const links=await call('materials',{sn:txt(item.sn)});
+        if(!links)continue;
+        const records=cyclesOf(exactLinks(links,{sn:txt(item.sn),code:txt(item.matId)}));
+        const active=records.filter(row=>row.pcba_sn===sn&&row.iss_status_now==='Y'&&row.bind_time_utc);
+        if(active.length!==1)continue;
+        const bound=factoryWallMinute(active[0].bind_time_utc);
+        const previous=[...new Set(records.filter(row=>row.pcba_sn!==sn&&row.iss_status_now==='N'&&
+          row.bind_time_utc&&row.unbind_time_utc&&factoryWallMinute(row.unbind_time_utc)<=bound).map(row=>row.pcba_sn))];
+        if(!previous.length)continue;
+        for(const prior of previous){
+          if(!observedPrevious.has(prior)&&observedPrevious.size<maxBoards-1)observedPrevious.set(prior,await debug(prior));
+        }
+        materialHistory.push({item_sn:txt(item.sn),part_number:txt(item.matId),item_type:txt(item.snName),
+          previous_pcbas:previous,known_use_count:1+previous.length,reuse_count:previous.length,
+          relation_to_current_failure:null});
+      }
+      if(materialHistory.some(item=>item.previous_pcbas.some(prior=>!observedPrevious.has(prior))))
+        warnings.push('2114 · parte dos vínculos anteriores excede o limite da consulta SN.');
+      if(boardLinks.length)result.trace_3074={status:'partial',query:{rows:boardLinks.map(cycle)},
+        reused_components:materialHistory};
+      result.trace_2114={status:observed.complete?'complete':'partial',sequence_only:true,
+        rows:[...observed.rows,...[...observedPrevious.values()].flatMap(entry=>entry.rows)]};
       // An ordered 2114 record does not prove the failure of the current physical mounting.
       result.api_evidence={debug:observed.rows,debug_complete:observed.complete,bindings:cyclesOf(boardLinks)};
       return result;

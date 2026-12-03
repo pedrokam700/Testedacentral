@@ -69,6 +69,25 @@ for(const view of ['3028','3012']){
   const button=document.querySelector('#inspect-'+view);
   button.onclick=()=>saveDiagnostic(button,view);
 }
+for(const action of ['start','finish']){
+  document.querySelector('#traffic-'+action).onclick=async()=>{
+    try{
+      const {id:windowId}=await chrome.windows.getCurrent();
+      const receipt=await chrome.runtime.sendMessage({type:'traffic-mes',windowId,action});
+      if(action==='start'&&receipt?.active){
+        status.textContent='Capture a 3028 e a 3012 na aba do MES e volte para salvar os metadados.';
+        return;
+      }
+      if(!receipt?.entries?.length)throw Error(receipt?.error||'Nenhuma requisição reconhecida nesta captura.');
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([JSON.stringify(receipt,null,2)],{type:'application/json'}));
+      link.download='mes-metadados-http-privados.json';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+      status.textContent='Metadados HTTP salvos sem valores do MES. Use o canal privado da equipe.';
+    }catch(error){status.textContent=error.message;}
+  };
+}
 const importButton=document.querySelector('#import');
 importButton.onclick=async()=>{
   importButton.disabled=true;

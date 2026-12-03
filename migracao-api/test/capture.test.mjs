@@ -88,3 +88,37 @@ test('each reviewed HTTP grade has an independent endpoint and response envelope
   assert.throws(()=>createProductionReader({...approved,detail:{...approved.detail,path:'https://other.test/read.json'}},
     {origin}),/não aprovado/);
 });
+
+test('reviewed nonpaginated grades accept absent total and retain divergent legitimate counts',async()=>{
+  const profile={...schema,classification:{...schema.classification,pagination:'single'},
+    grouped:{...schema.grouped,pagination:'single'}};
+  const detail=Array.from({length:175},(_,i)=>({lineId,lotId:'TEST-'+i,productModel:'MODEL-'+i%3}));
+  const read=async(grade,params)=>{
+    if(grade==='classification')return {request:params,total:null,rows:[{lineId,qty:16}]};
+    if(grade==='grouped')return {request:params,total:null,rows:[{qty:64},{qty:122}]};
+    if(grade==='detail')return {request:params,total:detail.length,rows:detail.slice(params.start,params.start+params.limit)};
+    return {request:params,total:1,rows:[{lineId,qty:5,totalDefectQty:91}]};
+  };
+  const receipt=await createProductionCollector(read,{...profile,detail:{...schema.detail,limit:20}})(period);
+  assert.equal(receipt.grids.summary[0].qty,5);
+  assert.equal(receipt.counts.nativeOccurrences,175);
+  assert.equal(receipt.counts.nativeGroupedTotal,186);
+  assert.equal(receipt.counts.summaryDefectiveUnits,91);
+  await assert.rejects(createProductionCollector(read,schema)(period),/resposta sem prova/);
+});
+
+test('3012 diagnosis skips throwing ExtJS proxies, resolves only the unique visible match',()=>{
+  const path='/asymes/service/RepairFixture.json';
+  const target={isVisible:()=>true,getStore:()=>({pageSize:100,proxy:{url:path,
+    actionMethods:{read:'POST'},reader:{root:'list',totalProperty:'total'}}})};
+  const incompatible={isVisible:()=>true,getStore:()=>({proxy:{getUrl(){throw Error('fixture');}}})};
+  globalThis.window={Ext:{ComponentManager:{all:{items:[incompatible,target]}}}};
+  globalThis.location=new URL('http://mes.example.test/asymes/home');
+  try{
+    const receipt=inspect3028(path);
+    assert.equal(receipt.grids.repairs.path,path);
+    assert.equal(receipt.grids.repairs.pageSize,100);
+    window.Ext.ComponentManager.all.items.push({...target});
+    assert.throws(()=>inspect3028(path),/Mais de uma grade/);
+  }finally{delete globalThis.window;delete globalThis.location;}
+});

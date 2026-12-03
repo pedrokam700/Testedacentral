@@ -1,6 +1,7 @@
 import {inspect3028} from './inspect-3028.mjs';
 import {operations,gridNames} from './allowed.mjs';
 import {verifyContracts} from './contracts.mjs';
+import {nativeTraffic} from './native-traffic.mjs';
 
 const central='http://127.0.0.1:8876/Central-de-Controle-/';
 const settings=chrome.runtime.getURL('config.html');
@@ -25,8 +26,10 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     sender.url===central+'coleta-api.html' && ['capabilities','open-mes','grid-3028'].includes(message.operation);
   const inspect=message?.type==='inspect-mes' && sender.url===settings && Number.isSafeInteger(message.windowId) &&
     ['3012','3028'].includes(message.view);
+  const traffic=message?.type==='traffic-mes' && sender.url===settings && Number.isSafeInteger(message.windowId) &&
+    ['start','finish'].includes(message.action);
   const manage=sender.url===settings && ['install-contracts','disable-contracts'].includes(message?.type);
-  if(!proof && !background && !inspect && !manage) return;
+  if(!proof && !background && !inspect && !manage && !traffic) return;
   async function read(){
     if (busy) throw Error('Já há uma verificação 3028 em andamento.');
     busy=true;
@@ -52,7 +55,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         }).catch(()=>null);
       }
       if ((proof||background) && message.operation==='capabilities') {
-        return {configured:!!profile,production:approval?.production?.schema||null,repairs:!!approval?.repairs};
+        return {configured:!!profile,production:approval?.production?.schema||null,repairs:!!approval?.repairs,
+          connectorVersion:chrome.runtime.getManifest().version};
       }
       if((proof||background) && message.operation==='open-mes'){
         if(!profile)throw Error('Configure o catálogo privado no conector API.');
@@ -68,13 +72,22 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       if (proof && !operations.includes(message.operation) && message.operation!=='grid-3028' && !(message.operation==='repairs' && approval?.repairs)) throw Error('Consulta não autorizada.');
       if ((proof||background) && message.operation==='grid-3028' &&
           (!approval?.production || !gridNames.includes(message.filters?.grade))) throw Error('Contratos integrais da 3028 pendentes.');
-      const tab=await mesTab(inspect?message.windowId:sender.tab.windowId);
+      const tab=await mesTab(inspect||traffic?message.windowId:sender.tab.windowId);
+      if(traffic){
+        const paths=[...Object.values(native3028?.grids||{}).map(grid=>grid.path),
+          ...(profile?.paths?.repairs?['/asymes'+profile.paths.repairs]:[])];
+        const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
+          func:nativeTraffic,args:[message.action,paths]});
+        if(!execution?.result)throw Error('Nenhuma captura HTTP nesta aba do MES.');
+        return execution.result;
+      }
       if(inspect) {
         const repairPath=message.view==='3012' && profile?.paths?.repairs;
         if(message.view==='3012' && !repairPath)throw Error('Reimporte o catálogo privado nesta edição.');
         const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
-          func:inspect3028,args:[repairPath?'/asymes'+repairPath:null]});
+          func:inspect3028,args:[repairPath?'/asymes'+repairPath:null,true]});
         if(!execution?.result) throw Error('A configuração da consulta não está disponível.');
+        if(execution.result.error)throw Error(execution.result.error);
         await chrome.storage.local.set({[message.view==='3028'?'native3028':'native3012']:execution.result});
         return {receipt:execution.result};
       }

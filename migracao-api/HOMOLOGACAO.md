@@ -1,5 +1,7 @@
 # Primeira instalação e homologação no posto
 
+O posto já confirmou o primeiro login, a interface e uma leitura autenticada do resumo 3028. Para esse posto, siga **Atualize preservando a base API** e depois **Capture em uma sessão do MES**.
+
 ## Faça uma vez
 
 1. Extraia o ZIP em pasta própria e execute **02_ABRIR_CONFIGURACAO_API.cmd**. O assistente abre no Edge dedicado. Enquanto estiver usando a Central API, mantenha aberta a janela de serviço do pacote ou habilite a agenda depois do piloto.
@@ -17,8 +19,9 @@ Para autorizar outra pessoa, crie a conta dela em **Authentication → Usuários
 ## Capture em uma sessão do MES
 
 1. Em **3028**, escolha uma linha e uma janela encerrada que já tenha dados. Clique em **View**. Aguarde e, se for necessário na tela nativa para carregar o agrupamento ou detalhe, selecione o registro de resumo. Use **Salvar diagnóstico 3028** no conector quando as quatro grades tiverem sido exibidas.
-2. Em **3012**, consulte um SN autorizado com reparo conhecido usando uma janela curta. Aguarde o resultado e use **Salvar diagnóstico 3012** no conector. Envie ambos os arquivos juntos pelo canal privado da equipe responsável. Eles registram rotas e nomes de campos, sem cookies, senhas ou valores de registros.
-3. A equipe confronta os diagnósticos com o catálogo e o tráfego de leitura. Se faltarem nomes ou tipos, use a aba **Rede → Fetch/XHR** nesta mesma sessão para conferir apenas método, codificação, nomes dos campos e chaves da resposta. O diagnóstico de proxy identifica como a tela foi configurada. A captura da consulta confirma o comportamento do servidor. Os passos da equipe estão em [Contratos do MES](CONTRATOS.md).
+2. Clique em **Registrar metadados HTTP por 3 minutos** no conector. Repita a consulta 3028, selecione o resumo e avance uma página do detalhe. Em **3012**, consulte o SN autorizado com reparo conhecido usando uma janela curta e aguarde o resultado.
+3. Na mesma aba do MES, use **Salvar diagnóstico 3012** e **Salvar metadados HTTP**. Envie os três arquivos juntos no canal privado da equipe. O coletor de metadados observa as requisições nativas e registra nomes e tipos. Ele preserva a sessão e deixa de observar ao salvar ou após três minutos. [Contratos do MES](CONTRATOS.md)
+4. Se o coletor HTTP não vir as requisições nativas desta versão do navegador, confira **Rede → Fetch/XHR** uma única vez. Os pontos ainda sem confirmação são codificação e filtros de classificação, agrupamento e detalhe, se a classificação e o agrupamento sem total são respostas completas, e o tipo de conteúdo da requisição 3012. Guarde os metadados no canal privado.
 
 ## Importe e compare
 
@@ -28,4 +31,8 @@ Para autorizar outra pessoa, crie a conta dela em **Authentication → Usuários
 
 ## Atualize preservando a base API
 
-Desative a agenda anterior e feche somente o serviço e o Edge dedicados à Central API. Extraia a versão nova em outra pasta e inicie pelo novo `01_ABRIR_CENTRAL_API.cmd`. Atualize a extensão. Se o Edge instalar a extensão com uma identidade diferente, reimporte o catálogo e o pacote assinado e salve os diagnósticos novamente. Depois, reative a agenda para apontar à versão nova. A Central reutiliza a configuração e o IndexedDB do perfil API.
+1. Deixe o serviço API anterior aberto e conclua a coleta em andamento. Extraia o ZIP novo em outra pasta e rode **03_ATUALIZAR_CENTRAL_API.cmd**. Confira as duas revisões e digite **ATUALIZAR**.
+2. O atualizador confere a porta, o usuário, o comando, o executável e o diretório. Ele encerra o serviço reconhecido e redireciona a agenda se ela já estiver habilitada. A configuração Firebase e o perfil dedicado permanecem no mesmo local. A porta 8876 e o painel Monitoramento mostram a revisão em execução.
+3. Em `edge://extensions`, clique em **Recarregar** na extensão existente e recarregue as abas da Central e do MES. O atualizador troca os arquivos na pasta anterior conhecida do conector, preservando a identidade da extensão, o catálogo e os contratos. Se a extensão foi carregada de outro diretório, confira o caminho mostrado no Edge e atualize os arquivos nesse diretório antes de recarregar.
+
+Se o atualizador recusar a identidade, a Central deixa o processo da porta ativo. Use o console da instalação API anterior para encerrá-la apenas quando a identificar com certeza. A edição Python usa sua instalação habitual.

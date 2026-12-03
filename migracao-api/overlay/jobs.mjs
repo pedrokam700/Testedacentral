@@ -107,6 +107,36 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         return value;
       };
       const result=await investigate(job.scope,{checkpoint:cache,signal});
+      if(job.scope.include_3012){
+        const start=(await db.localGet('setting','config'))?.ames_start_date;
+        const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date(job.created_at));
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(start||'')||start>today)
+          result.warnings.push('3012 · configure a data inicial para consultar reparos.');
+        else if(!(await inspect({signal}).catch(()=>null))?.repairs)
+          result.warnings.push('3012 · importe um contrato revisado para consultar reparos.');
+        else{
+          const targets=result.detected_type==='PCBA'?[job.scope.sn]:
+            [...new Set((result.material_investigation?.observed_cycles||[]).map(row=>row.pcba_sn))].filter(exactSn);
+          const pending=new Set(targets);
+          const repairs=[];
+          for(const sn of targets.slice(0,12)){
+            const scope={sn,start_at:start+'T00:00',end_at:today+'T23:59'};
+            try{
+              const batch=await checkpoint(JSON.stringify(['3012',scope]),async()=>
+                projectRepairs((await query('repairs',scope,{signal})).rows,scope));
+              for(const row of batch)await db.localPut('repairs',row.row_key,row);
+              repairs.push(...batch);
+              pending.delete(sn);
+            }catch(error){
+              signal.throwIfAborted();
+              result.warnings.push('3012 · '+error.message);
+              break;
+            }
+          }
+          result.trace_3012={status:pending.size?'partial':'complete',rows:repairs};
+          if(result.component_progress)result.component_progress.repairs_pending=[...pending];
+        }
+      }
       if(result.detected_type==='PCBA'){
         const local=await readLocal(db,'/local/sn',new URLSearchParams({sn:job.scope.sn}));
         result.local_snapshot=local;
@@ -227,16 +257,28 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         await db.localUpdate('job',job.id,current=>({...current,
           ...(current.status==='cancelling'?{status:'cancelled',stage:'cancelled'}:patch),
           result,checkpoints:{},finished_at:time()}));
+        if(job.scope.scheduled)await recordMonitorOutcome(failed?'partial':'completed',result?.line_errors);
       } catch(error){
         if(!session.signal.aborted){
           const cancelled=signal.aborted || error.name==='AbortError';
           await change(job.id,{status:cancelled?'cancelled':'error',stage:cancelled?'cancelled':'error',
             error:cancelled?'':error.message,finished_at:time()});
+          if(job.scope.scheduled&&!cancelled)await recordMonitorOutcome('failed',{job:error.message});
         }
       } finally {
         active=null;
         if(!session.signal.aborted)updated();
       }
+    });
+  }
+  async function recordMonitorOutcome(status,errors={}){
+    const expired=Object.values(errors).some(value=>/sessão|401|403|permissão/i.test(value));
+    await db.localUpdate('setting','monitor',current=>{
+      if(!current?.enabled)return current;
+      const failure_streak=status==='completed'?0:(current.failure_streak||0)+1;
+      const retry=Math.min(60,Math.max(current.interval_minutes,5)*2**Math.min(failure_streak,4));
+      return {...current,failure_streak,last_state:expired?'action_required':status,last_result_at:clock().toISOString(),
+        next_run_at:failure_streak?new Date(Math.max(Date.parse(current.next_run_at)||0,clock().getTime()+retry*60000)).toISOString():current.next_run_at};
     });
   }
   async function monitorTick(){

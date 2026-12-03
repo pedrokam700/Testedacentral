@@ -30,14 +30,16 @@ function checkedGrid(name, source, scope) {
       source.first.length!==source.recheck.length || !Number.isSafeInteger(source.limit) || source.limit<1)
     throw Error(name+' · grade ou releitura ausente.');
   const total=source.first[0].total;
-  if (!Number.isSafeInteger(total) || total<0 || Math.max(1,Math.ceil(total/source.limit))!==source.first.length)
+  const single=source.pagination==='single'&&['classification','grouped'].includes(name);
+  if (single ? total!==null||source.first.length!==1 : !Number.isSafeInteger(total) || total<0 ||
+      Math.max(1,Math.ceil(total/source.limit))!==source.first.length)
     throw Error(name+' · total de páginas incompatível.');
   const rows=[];
   const signatures=new Set();
   for (const [index,page] of source.first.entries()) {
     const witness=source.recheck[index];
     const start=index*source.limit;
-    const count=Math.min(source.limit,Math.max(0,total-start));
+    const count=single?page.rows?.length:Math.min(source.limit,Math.max(0,total-start));
     const params={...scope,page:index+1,start,limit:source.limit};
     for (const read of [page,witness]) {
       if (read?.total!==total || !read.request || Object.entries(params).some(([key,value])=>read.request[key]!==value) ||

@@ -17,9 +17,18 @@ export function mountProof(root,store) {
   button.textContent='Verificar API 3028';
   button.type='button';
   const status=document.createElement('p');
+  const connector=document.createElement('p');
   status.setAttribute('role','status');
   status.textContent='Verificação do resumo com a linha e o período selecionados.';
-  root.append(button,status);
+  root.append(button,status,connector);
+  void Promise.all([
+    browserQuery('capabilities',{},{signal:AbortSignal.timeout(2000)}),
+    fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2000)}).then(res=>res.json())
+  ]).then(([value,runtime])=>{
+    connector.textContent=value.connectorVersion&&value.connectorVersion===runtime.extensionVersion
+      ? 'Conector '+value.connectorVersion+' · revisão '+runtime.revision.slice(0,7)+'.':
+      'Recarregue o conector no Edge e depois as abas da Central e do MES.';
+  }).catch(()=>{connector.textContent='Conector ainda indisponível nesta aba.';});
   appendBackupControls(root,storageByStore.get(store));
   const {start,end}=period;
   const remembered=async()=>{

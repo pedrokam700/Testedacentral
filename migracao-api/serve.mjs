@@ -1,8 +1,8 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID,timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
 import {readFile,mkdir,writeFile,rename,rm} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {resolve, join, sep, extname} from 'node:path';
+import {resolve, join, sep, extname, dirname} from 'node:path';
 import {parseFirebaseSetup,pilotRules} from './firebase-setup.mjs';
 import {appPath,openEdge,origin,windowsDirectory} from './windows-runtime.mjs';
 import {scheduleEnabled,setSchedule} from './windows-task.mjs';
@@ -10,6 +10,11 @@ import {scheduleEnabled,setSchedule} from './windows-task.mjs';
 const host = '127.0.0.1';
 const port = 8876;
 const root = fileURLToPath(new URL('./dist/', import.meta.url)).replace(/[\\/]$/, '');
+const scriptFile=fileURLToPath(import.meta.url);
+const directory=dirname(scriptFile);
+const directoryId=createHash('sha256').update(directory.toLowerCase()).digest('hex');
+const build=JSON.parse(await readFile(join(root,'api-build.json'),'utf8'));
+const stopToken=randomUUID();
 if(windowsDirectory)await mkdir(windowsDirectory,{recursive:true});
 const settingsFile = windowsDirectory ? join(windowsDirectory,'firebase.local.json') :
   fileURLToPath(new URL('./firebase.local.json',import.meta.url));
@@ -29,6 +34,14 @@ const server=createServer(async (request, response) => {
   let pathname;
   try { pathname = decodeURIComponent(new URL(request.url, 'http://' + request.headers.host).pathname); }
   catch { response.writeHead(400).end(); return; }
+  if(pathname==='/central-api-stop' && request.method==='POST'){
+    const token=request.headers['x-central-stop'];
+    if(!windowsDirectory||request.headers.origin||typeof token!=='string'||
+       Buffer.byteLength(token)!==stopToken.length||!timingSafeEqual(Buffer.from(token),Buffer.from(stopToken)))
+      return response.writeHead(403).end();
+    response.on('finish',()=>{server.close();server.closeAllConnections();});
+    return response.writeHead(204).end();
+  }
   if(pathname==='/coleta/pulso' && request.method==='POST'){
     if(!ownPost(request))return response.writeHead(403).end();
     const enabled=await scheduleEnabled();
@@ -75,6 +88,7 @@ const server=createServer(async (request, response) => {
   }
   if(request.method!=='GET'){response.writeHead(403).end();return;}
   if(pathname==='/central-api-runtime.json')return json(response,200,{edition:'Central-API',setup:true,
+    revision:build.apiRevision,directoryId,pid:process.pid,extensionVersion:build.extensionVersion,
     scheduleAvailable:!!windowsDirectory,schedule:await scheduleEnabled(),workerPresent:Date.now()-lastPulse<110000});
   if (pathname === '/central-api-settings.json') {
     const settings=await readFile(settingsFile,'utf8').then(JSON.parse).catch(()=>null);
@@ -95,15 +109,31 @@ server.on('error',async error=>{
   if(error.code==='EADDRINUSE' && (wantsSetup||process.argv.includes('--edge'))){
     const status=await fetch(origin+'/central-api-runtime.json',{signal:AbortSignal.timeout(1500)})
       .then(res=>res.json()).catch(()=>null);
-    if(status?.edition==='Central-API' && status.setup){
+    if(status?.edition==='Central-API' && status.revision===build.apiRevision && status.directoryId===directoryId){
       await openEdge(wantsSetup?'/configurar/':appPath);
       return;
+    }
+    console.error('Revisão solicitada: '+build.apiRevision.slice(0,7)+' · porta 8876 já ocupada.');
+    if(status?.edition==='Central-API'){
+      const active=await fetch(origin+'/api-build.json',{signal:AbortSignal.timeout(1500)}).then(res=>res.json()).catch(()=>null);
+      console.error('Revisão em execução: '+(active?.apiRevision?.slice(0,7)||'indisponível')+'. Use 03_ATUALIZAR_CENTRAL_API.cmd.');
     }
   }
   console.error('Falha ao iniciar a Central API na porta 8876 · '+error.code);
   process.exitCode=1;
 });
-server.listen(port,host,()=>{
-  console.log('Central API · '+origin+appPath);
-  if(wantsSetup||process.argv.includes('--edge'))void openEdge(wantsSetup?'/configurar/':appPath);
+server.listen(port,host,async()=>{
+  try{
+    if(windowsDirectory){
+      const extensionDirectory=await readFile(join(windowsDirectory,'extension-directory.json'),'utf8').then(JSON.parse).catch(()=>null);
+      const owner={pid:process.pid,directory,revision:build.apiRevision,token:stopToken,extensionDirectory,
+        serveHash:createHash('sha256').update(await readFile(scriptFile)).digest('hex')};
+      const pending=join(windowsDirectory,'runtime-owner-'+stopToken+'.tmp');
+      await writeFile(pending,JSON.stringify(owner),{mode:0o600,flag:'wx'});
+      try{await rename(pending,join(windowsDirectory,'runtime-owner.json'));}
+      finally{await rm(pending,{force:true});}
+    }
+    console.log('Central API '+build.apiRevision.slice(0,7)+' · '+origin+appPath);
+    if(wantsSetup||process.argv.includes('--edge'))void openEdge(wantsSetup?'/configurar/':appPath);
+  }catch(error){console.error('Identidade local indisponível. '+error.message);process.exitCode=1;server.close();}
 });

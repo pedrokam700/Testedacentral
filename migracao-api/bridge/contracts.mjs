@@ -22,13 +22,16 @@ const filters=['lineId','dateFrom','dateTo','startTimeZone','endTimeZone','procs
   'productionType','prodModel','orderId','workShift'];
 const validProtocol=route=>['GET','POST'].includes(route.method) &&
   (route.method==='GET' ? route.encoding==='query' : ['json','form'].includes(route.encoding)) &&
-  ['root','total',...pageFields].every(key=>field(route[key])) &&
+  ['root',...pageFields].every(key=>field(route[key])) &&
+  (route.pagination==='single' ? route.total===null : field(route.total)) &&
   route.root!==route.total && new Set(pageFields.map(key=>route[key])).size===3;
 const validLimit=value=>Number.isSafeInteger(value)&&value>=1&&value<=250;
 
 function sameProxy(native,entry){
-  return native && ['method','root','total',...pageFields].every(key=>native[key]===entry[key]) &&
-    native.pageSize===entry.limit && (native.paramsAsJson===true)===(entry.encoding==='json');
+  return native && ['method','root',...pageFields].every(key=>native[key]===entry[key]) &&
+    (entry.pagination==='single'||native.total===entry.total) &&
+    native.pageSize===entry.limit &&
+    (typeof native.paramsAsJson!=='boolean'||native.paramsAsJson===(entry.encoding==='json'));
 }
 export function validateContracts(data,{profile,receipt,repairReceipt}={}){
   if(!only(data,['format','catalogDigest','revision','production','repairs']) ||
@@ -42,7 +45,8 @@ export function validateContracts(data,{profile,receipt,repairReceipt}={}){
     const routes={},schema={};
     for(const grade of gridNames){
       const entry=data.production[grade];
-      if(!only(entry,[...common,'path','limit','lineField']) || !path(entry.path) || !validProtocol(entry) ||
+      if(!only(entry,[...common,'path','limit','lineField','pagination']) || !path(entry.path) || !validProtocol(entry) ||
+          ![undefined,'counted',...(['classification','grouped'].includes(grade)?['single']:[])].includes(entry.pagination) ||
           !validLimit(entry.limit) || !['lineId','lineIdNew',null].includes(entry.lineField) ||
           pageFields.some(key=>filters.includes(entry[key])))
         throw Error('Contrato incompatível com o leitor 3028 · '+grade+'.');
@@ -51,22 +55,26 @@ export function validateContracts(data,{profile,receipt,repairReceipt}={}){
         const pinned={summary:profile.paths.production,classification:profile.paths.classification};
         if(!sameProxy(native,entry) || native.path!==entry.path ||
             Object.hasOwn(pinned,grade) && entry.path!=='/asymes'+pinned[grade] ||
-            entry.lineField!==null && native.lineField!==entry.lineField)
+            entry.lineField!==null && native.lineField!==entry.lineField &&
+              !native.responseRowFields?.some(pair=>pair?.[0]===entry.lineField))
           throw Error('O contrato diverge da configuração da grade 3028 · '+grade+'.');
       }
       routes[grade]={...entry,approved:true};
-      schema[grade]={approved:true,limit:entry.limit,lineField:entry.lineField};
+      schema[grade]={approved:true,limit:entry.limit,lineField:entry.lineField,pagination:entry.pagination||'counted'};
     }
     output.production={routes,schema};
   }
   if(data.repairs){
     const entry=data.repairs;
     const keys=['sn','start_at','end_at','line','model','defect_code','repair_code','defect_type'];
-    if(!only(entry,[...common,'limit','fields']) || !validProtocol(entry) || !validLimit(entry.limit) ||
+    if(!only(entry,[...common,'limit','fields','wire']) || !validProtocol(entry) || !validLimit(entry.limit) ||
       !only(entry.fields,keys) || !['sn','start_at','end_at'].every(key=>field(entry.fields[key])) ||
       !Object.values(entry.fields).every(field) ||
       new Set([...Object.values(entry.fields),...pageFields.map(key=>entry[key])]).size!==Object.keys(entry.fields).length+3 ||
-      profile&&!profile.paths.repairs)
+      profile&&!profile.paths.repairs ||
+      entry.wire!==undefined && (entry.wire!=='compact-factory-v1'||entry.method!=='POST'||entry.encoding!=='json'||
+        Object.values(entry.fields).some(name=>['procstep','unDisassemble'].includes(name))||
+        pageFields.some(key=>['procstep','unDisassemble'].includes(entry[key]))))
       throw Error('Contrato 3012 inválido ou fora do catálogo autorizado.');
     if(profile){
       const native=repairReceipt?.grids?.repairs;
