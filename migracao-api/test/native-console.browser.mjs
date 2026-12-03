@@ -240,7 +240,28 @@ try {
       await engine.sn({sn:'RESUME-TEST',request_id:'queued'});
       await engine.cancel('queued');
       await engine.runAvailable();
-      return {grades:scopes.length,saved:(await db.list('TAN10103')).length,
+      const gradesBeforeMonitor=scopes.length;
+      const foregroundCount=(await db.list('TAN10103')).length;
+      let monitorStepped=false;
+      let clockMs=Date.parse('2024-01-01T12:00:00-03:00');
+      const monitorRead=(op,filters,options)=>op==='grid-3028'
+        ? Promise.resolve({rows:[],total:0,request:filters.params}) : reads(op,filters,options);
+      const monitor=createJobEngine(db,monitorRead,{background:true,scheduledOnly:true,clock:()=>new Date(clockMs),
+        updated:()=>{monitorStepped=true;},interval:30});
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      try{
+        await engine.sn({sn:'PENDING-MANUAL-SN',request_id:'manual-pending'});
+        await monitor.monitor(true,{lines:['TAN10103'],interval_minutes:5});
+        clockMs+=300000;
+        monitor.start();
+        for(let i=0;i<100&&!monitorStepped;i++)await new Promise(resolve=>setTimeout(resolve,40));
+        const scheduled=(await monitor.list()).find(job=>job.scope.scheduled);
+        monitorStepped=scheduled?.status==='done' && (await engine.lookup('manual-pending')).status==='queued';
+      }finally{
+        monitor.stop();
+        delete document.hidden;
+      }
+      return {grades:gradesBeforeMonitor,saved:foregroundCount,monitorStepped,
         stableId:prior.datasets.defects[0].occurrence_id===future.datasets.defects[0].occurrence_id,
         matches:future.datasets.material_reuse[0]?.previous_pcbas,
         historicalTime:future.datasets.pcba_history[0]?.defect_time,
@@ -256,7 +277,7 @@ try {
         exportRepair:globalThis.XLSX.utils.sheet_to_json(workbook.Sheets.REPAROS_3012).length};
     } finally {engine.stop();db.close();}
   });
-  assert.deepEqual(operation,{grades:16,saved:2,stableId:true,matches:['TRACE-OLD-BOARD'],
+  assert.deepEqual(operation,{grades:16,saved:2,monitorStepped:true,stableId:true,matches:['TRACE-OLD-BOARD'],
     historicalTime:null,process:'2024-01-01T09:02:00',status:'done',cancelled:'cancelled',
     rejectedScope:true,repairComment:'Comentário sintético',repairAuthor:'USER-TRACE',repairName:null,
     independentRepair:true,resumedWithoutReads:true,repairBoards:2,repairCoverage:'partial',componentKnowledge:'3074 · vínculo',

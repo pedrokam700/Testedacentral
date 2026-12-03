@@ -5,7 +5,6 @@ import {fileURLToPath} from 'node:url';
 import {windowsDirectory} from './windows-runtime.mjs';
 
 const appDir=dirname(fileURLToPath(import.meta.url));
-const esc=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const flag=windowsDirectory&&join(windowsDirectory,'agenda-api.enabled');
 const whoami=()=>execFileSync('whoami.exe',['/user','/fo','csv','/nh'],{encoding:'utf8'}).match(/S-1-[\d-]+/)?.[0];
 const taskName=sid=>'Central API - '+sid;
@@ -22,32 +21,16 @@ export async function setSchedule(enabled){
     catch{ /* Com a autorização local removida, uma tarefa remanescente sai sem coletar. */ }
     return {enabled:false};
   }
-  const file=join(windowsDirectory,'agenda-api.xml');
-  const start=new Date(Date.now()+120000).toISOString().replace(/\.\d{3}Z$/,'Z');
-  const document=`<?xml version="1.0" encoding="UTF-8"?>
-<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
- <Triggers>
-  <LogonTrigger><Enabled>true</Enabled><UserId>${sid}</UserId></LogonTrigger>
-  <CalendarTrigger>
-   <Repetition><Interval>PT5M</Interval><Duration>P1D</Duration></Repetition>
-   <StartBoundary>${start}</StartBoundary><Enabled>true</Enabled>
-   <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
-  </CalendarTrigger>
- </Triggers>
- <Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
- <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-  <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable>
-  <Enabled>true</Enabled><ExecutionTimeLimit>PT2M</ExecutionTimeLimit></Settings>
- <Actions Context="Author"><Exec><Command>${esc(process.execPath)}</Command>
-  <Arguments>&quot;${esc(join(appDir,'scheduled.mjs'))}&quot;</Arguments><WorkingDirectory>${esc(appDir)}</WorkingDirectory>
- </Exec></Actions>
-</Task>`;
   await mkdir(windowsDirectory,{recursive:true});
-  await writeFile(file,document);
+  const command='"'+process.execPath+'" "'+join(appDir,'scheduled.mjs')+'"';
+  if(command.length>261)throw Error('Use uma pasta mais curta para o ZIP da Central API e tente novamente.');
   try{
-    execFileSync('schtasks.exe',['/Create','/TN',name,'/XML',file,'/F'],{stdio:'pipe',windowsHide:true});
+    execFileSync('schtasks.exe',['/Create','/TN',name,'/SC','MINUTE','/MO','5','/IT','/RL','LIMITED','/TR',command,'/F'],
+      {stdio:'pipe',windowsHide:true});
     await writeFile(flag,'Central API\n',{mode:0o600});
-  }catch{throw Error('O Windows recusou o registro da tarefa de coleta para este usuário.');}
-  finally{await rm(file,{force:true});}
+  }catch(error){
+    const reason=error.stderr?.toString().trim().slice(0,180);
+    throw Error('O Windows recusou o registro da tarefa de coleta.'+(reason?' '+reason:''));
+  }
   return {enabled:true};
 }
