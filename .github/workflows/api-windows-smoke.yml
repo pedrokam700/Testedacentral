@@ -1,0 +1,47 @@
+name: Central API · pacote portátil Windows
+on:
+  push:
+    branches: [api/pacote-windows]
+    paths: ['pacotes/**', '.github/workflows/api-windows-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar pacote e iniciar runtime sem Python
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $PWD 'pacotes/Central-API-Windows-x64.zip'
+          $expected = ((Get-Content pacotes/SHA256SUMS.txt) -split '\s+')[0]
+          if ((Get-FileHash $zip).Hash.ToLower() -ne $expected) { throw 'ZIP alterado' }
+          $root = Join-Path $env:RUNNER_TEMP 'Central API verification'
+          Expand-Archive -LiteralPath $zip -DestinationPath $root
+          $manifest = Get-Content -Raw (Join-Path $root 'MANIFEST.json') | ConvertFrom-Json
+          foreach ($file in $manifest.files) {
+            $path = Join-Path $root $file.name
+            if ((Get-Item -LiteralPath $path).Length -ne $file.bytes) { throw "Tamanho incorreto: $($file.name)" }
+            if ((Get-FileHash -LiteralPath $path).Hash.ToLower() -ne $file.sha256) { throw "SHA incorreto: $($file.name)" }
+          }
+          $runtime = Join-Path $root 'runtime/node.exe'
+          if ((& $runtime --version) -ne 'v24.23.0') { throw 'Runtime inesperado' }
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'API test profile'
+          $service = Start-Process -FilePath $runtime -ArgumentList 'serve.mjs' -WorkingDirectory $root -PassThru
+          try {
+            $http = 'http://127.0.0.1:8876'
+            $ready = $null
+            for ($i = 0; $i -lt 20; $i++) {
+              try { $ready = Invoke-RestMethod "$http/api-build.json" -TimeoutSec 2; break }
+              catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (!$ready -or $ready.apiRevision -ne $manifest.build.apiRevision -or $ready.mesPublication) { throw 'Manifesto incorreto ou servidor indisponível' }
+            if (!(Test-Path (Join-Path $env:LOCALAPPDATA 'Central-Trabalho-API'))) { throw 'Perfil API ausente' }
+            if ((Get-NetTCPConnection -State Listen -OwningProcess $service.Id | Select-Object -ExpandProperty LocalPort) -contains 8765) { throw 'Conflito com porta do Python' }
+            $html = (Invoke-WebRequest "$http/Central-de-Controle-/" -TimeoutSec 5).Content
+            if (!$html.Contains('Central de Trabalho · edição API')) { throw 'HTML completo não servido' }
+            Write-Host "Pacote Windows aprovado no runner, fonte $($ready.apiRevision)"
+          } finally { Stop-Process -Id $service.Id -ErrorAction SilentlyContinue }
