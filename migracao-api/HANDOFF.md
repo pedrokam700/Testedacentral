@@ -22,6 +22,7 @@
 
 - 11 testes unitários da migração passaram. As duas rodadas de regressão focada da base passaram com 106 e 71 testes, totalizando 177.
 - O Chromium abriu nove telas, verificou a rejeição do Firebase operacional e testou IndexedDB, histórico offline, quatro grades sintéticas, retificação, reaparecimento, fila SN, reuso, processo, retomada após gravação canônica, histórico 3012 independente, CORA por linha e backup/restauração.
+- O ZIP Windows x64 foi produzido a partir de `0a939cc66485198e3137ed2f97bf69867b34b4cf` com a cópia de trabalho limpa. Contém 224 arquivos. O runner Windows validou o SHA-256 do ZIP e dos arquivos no manifesto e iniciou o Node incluído na porta 8876. O download republicado foi comparado byte a byte com o build local. [Baixar ZIP](https://raw.githubusercontent.com/pedrokam700/Testedacentral/9f91f5b3bd4ae985fc43e3d2606253b5f2a55664/pacotes/Central-API-Windows-x64.zip) · [SHA-256](https://github.com/pedrokam700/Testedacentral/blob/9f91f5b3bd4ae985fc43e3d2606253b5f2a55664/pacotes/SHA256SUMS.txt) · [Execução Windows](https://github.com/pedrokam700/Testedacentral/actions/runs/47094895042)
 - O piloto usa uma janela conhecida das três linhas, com autenticação legítima e Firebase de teste. A evidência física precisa confirmar os contratos das três grades restantes, o formato integral da 3012, a instalação corporativa, a coexistência, a paridade de reuso e comentários AT e a escala do histórico. [Procedimento consolidado](HOMOLOGACAO.md) · [Matriz atual](EQUIVALENCIA.md)
 
 ## Ponto de retomada
