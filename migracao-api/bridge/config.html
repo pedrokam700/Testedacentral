@@ -6,7 +6,14 @@
   <h1>Conectar A-MES</h1>
   <label>Catálogo privado <input type="file" id="catalog" accept=".json,application/json"></label>
   <button id="connect" disabled>Autorizar endereço</button>
-  <button id="inspect" type="button">Salvar configuração das grades 3028</button>
+  <h2>Diagnóstico para homologação</h2>
+  <button id="inspect-3028" type="button">Salvar diagnóstico 3028</button>
+  <button id="inspect-3012" type="button">Salvar diagnóstico 3012</button>
+  <h2>Contratos revisados</h2>
+  <label>Impressão digital da chave da equipe (primeira importação) <input id="fingerprint" maxlength="80"></label>
+  <label>Pacote assinado <input type="file" id="contracts" accept=".json,application/json"></label>
+  <button id="import" type="button">Importar contratos</button>
+  <button id="disable" type="button">Desativar contratos</button>
   <p role="status"></p>
 </main>
 <script type="module" src="config.mjs"></script>

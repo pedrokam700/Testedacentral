@@ -1,47 +1,81 @@
-import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
-import {readFile,access,mkdir} from 'node:fs/promises';
+import {readFile,mkdir,writeFile,rename,rm} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve, join, sep, extname} from 'node:path';
+import {parseFirebaseSetup,pilotRules} from './firebase-setup.mjs';
+import {appPath,openEdge,origin,windowsDirectory} from './windows-runtime.mjs';
+import {scheduleEnabled,setSchedule} from './windows-task.mjs';
 
 const host = '127.0.0.1';
 const port = 8876;
 const root = fileURLToPath(new URL('./dist/', import.meta.url)).replace(/[\\/]$/, '');
-const windowsDirectory = process.platform==='win32' && process.env.LOCALAPPDATA
-  ? join(process.env.LOCALAPPDATA,'Central-Trabalho-API') : null;
 if(windowsDirectory)await mkdir(windowsDirectory,{recursive:true});
 const settingsFile = windowsDirectory ? join(windowsDirectory,'firebase.local.json') :
-  new URL('./firebase.local.json',import.meta.url);
-const settings = await readFile(settingsFile,'utf8').catch(()=> 'null');
-async function openEdge(){
-  if(!windowsDirectory)return;
-  const locations=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA].filter(Boolean);
-  for(const location of locations){
-    const executable=join(location,'Microsoft','Edge','Application','msedge.exe');
-    try {await access(executable);}catch{continue;}
-    const edge=spawn(executable,['--user-data-dir='+join(windowsDirectory,'EdgeProfile'),
-      'http://'+host+':'+port+'/Central-de-Controle-/'],{detached:true,stdio:'ignore'});
-    edge.on('error',()=>console.error('Não foi possível abrir o Edge dedicado.'));
-    edge.unref();
-    return;
-  }
-  console.error('Edge não localizado. Abra o endereço acima em um perfil separado.');
-}
+  fileURLToPath(new URL('./firebase.local.json',import.meta.url));
+const wantsSetup=process.argv.includes('--setup');
 const types = {'.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css',
   '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.webmanifest':'application/manifest+json'};
-createServer(async (request, response) => {
+const json=(response,status,value)=>response.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(value));
+let lastPulse=0;
+const ownPost=request=>request.headers.origin===origin && request.headers['content-type']==='application/json';
+const server=createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Content-Security-Policy', "connect-src 'self' https:; object-src 'none'; base-uri 'self'");
-  if (request.headers.host !== host + ':' + port || request.method !== 'GET') {
+  if (request.headers.host !== host + ':' + port) {
     response.writeHead(403).end(); return;
   }
   let pathname;
   try { pathname = decodeURIComponent(new URL(request.url, 'http://' + request.headers.host).pathname); }
   catch { response.writeHead(400).end(); return; }
+  if(pathname==='/coleta/pulso' && request.method==='POST'){
+    if(!ownPost(request))return response.writeHead(403).end();
+    const enabled=await scheduleEnabled();
+    if(enabled)lastPulse=Date.now();
+    return json(response,200,{enabled});
+  }
+  if(pathname==='/configurar/agenda' && request.method==='POST'){
+    if(!ownPost(request))return response.writeHead(403).end();
+    const len=request.headers['content-length'];
+    if(!len || Number(len)>32)return response.writeHead(400).end();
+    try{
+      const body=JSON.parse(await Array.fromAsync(request).then(chunks=>Buffer.concat(chunks).toString()));
+      if(typeof body?.enabled!=='boolean')throw Error('Estado da agenda inválido.');
+      return json(response,200,await setSchedule(body.enabled));
+    }catch(error){return json(response,400,{error:error.message});}
+  }
+  if(pathname==='/configurar/firebase' && request.method==='POST'){
+    if(!ownPost(request)){
+      response.writeHead(403).end();return;
+    }
+    try{
+      let body='';
+      for await(const chunk of request){
+        body+=chunk.toString();
+        if(body.length>20000)throw Error('Configuração excede o tamanho permitido.');
+      }
+      const input=JSON.parse(body);
+      if(input?.confirmed!=='on')throw Error('Confirme o uso de um projeto exclusivo para a Central API.');
+      const guard=await readFile(join(root,appPath,'ames','api-migration','firebase-deny.mjs'),'utf8');
+      const denied=/^export default "([a-f0-9]{64})";/.exec(guard)?.[1];
+      if(!denied)throw Error('A lista de proteção desta instalação está inválida.');
+      const config=parseFirebaseSetup(input,denied);
+      const rules=pilotRules(await readFile(join(root,'configurar','firebase-rules.txt'),'utf8'),config);
+      const temp=settingsFile+'.'+randomUUID()+'.tmp';
+      try{
+        await writeFile(temp,JSON.stringify(config,null,2)+'\n',{mode:0o600,flag:'wx'});
+        await rename(temp,settingsFile);
+      }finally{await rm(temp,{force:true});}
+      return json(response,200,{projectId:config.firebase.projectId,rules});
+    }catch(error){return json(response,400,{error:error.message});}
+  }
+  if(request.method!=='GET'){response.writeHead(403).end();return;}
+  if(pathname==='/central-api-runtime.json')return json(response,200,{edition:'Central-API',setup:true,
+    scheduleAvailable:!!windowsDirectory,schedule:await scheduleEnabled(),workerPresent:Date.now()-lastPulse<110000});
   if (pathname === '/central-api-settings.json') {
-    response.setHeader('Content-Type', 'application/json');
-    response.end(settings); return;
+    const settings=await readFile(settingsFile,'utf8').then(JSON.parse).catch(()=>null);
+    return json(response,200,settings);
   }
   const filename = resolve(root, '.' + (pathname.endsWith('/') ? pathname + 'index.html' : pathname));
   const type = types[extname(filename)];
@@ -53,7 +87,20 @@ createServer(async (request, response) => {
     response.setHeader('Content-Type', type);
     response.end(bytes);
   } catch { response.writeHead(404).end(); }
-}).listen(port,host,()=>{
-  console.log('Central API · http://'+host+':'+port+'/Central-de-Controle-/');
-  if(process.argv.includes('--edge'))void openEdge();
+});
+server.on('error',async error=>{
+  if(error.code==='EADDRINUSE' && (wantsSetup||process.argv.includes('--edge'))){
+    const status=await fetch(origin+'/central-api-runtime.json',{signal:AbortSignal.timeout(1500)})
+      .then(res=>res.json()).catch(()=>null);
+    if(status?.edition==='Central-API' && status.setup){
+      await openEdge(wantsSetup?'/configurar/':appPath);
+      return;
+    }
+  }
+  console.error('Falha ao iniciar a Central API na porta 8876 · '+error.code);
+  process.exitCode=1;
+});
+server.listen(port,host,()=>{
+  console.log('Central API · '+origin+appPath);
+  if(wantsSetup||process.argv.includes('--edge'))void openEdge(wantsSetup?'/configurar/':appPath);
 });

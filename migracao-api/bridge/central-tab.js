@@ -1,4 +1,5 @@
-if (location.origin==='http://127.0.0.1:8876' && location.pathname==='/Central-de-Controle-/') {
+if (location.origin==='http://127.0.0.1:8876' &&
+    ['/Central-de-Controle-/','/Central-de-Controle-/coleta-api.html'].includes(location.pathname)) {
   addEventListener('message', async event=>{
     const data=event.data;
     if (event.source!==window || event.origin!==location.origin ||

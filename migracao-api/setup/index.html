@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Configurar Central API</title>
+<link rel="stylesheet" href="./setup.css">
+<main>
+  <h1>Configurar Central API</h1>
+  <p>Esta edição usa um projeto Firebase exclusivo. Faça a configuração uma vez neste posto.</p>
+  <ol>
+    <li>No <a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase Console</a>, crie um projeto de teste e registre um aplicativo Web.</li>
+    <li>Ative Authentication com E-mail/senha. Adicione sua conta de teste em <strong>Usuários</strong> e copie o UID. Crie o Firestore no modo Produção.</li>
+    <li>Cole a configuração Web, o e-mail e o UID. Depois de salvar, copie as regras geradas para a aba <strong>Regras</strong> do Firestore desse projeto e clique em <strong>Publicar</strong>.</li>
+  </ol>
+  <form>
+    <label>Configuração Web do Firebase<textarea name="webConfig" required maxlength="16000" rows="7" spellcheck="false"></textarea></label>
+    <label>E-mail da conta de teste<input name="adminEmail" type="email" required maxlength="230"></label>
+    <label>UID da conta no Firebase Authentication<input name="bootstrapUid" type="text" required maxlength="128" spellcheck="false"></label>
+    <label class="check"><input name="confirmed" type="checkbox" required> Criei este projeto exclusivamente para a Central API.</label>
+    <button>Salvar e gerar regras</button>
+  </form>
+  <p role="status"></p>
+  <section hidden id="rules-card">
+    <h2>Regras do projeto de teste</h2>
+    <textarea id="rules" aria-label="Regras do Firestore" readonly rows="7" spellcheck="false"></textarea>
+    <button type="button" id="copy-rules">Copiar regras</button>
+    <a id="open-rules" target="_blank" rel="noopener">Abrir regras no Firebase</a>
+    <a href="/Central-de-Controle-/">Abrir a Central API após publicar</a>
+  </section>
+  <section id="schedule" hidden>
+    <h2>Reabrir o coletor automaticamente</h2>
+    <p>O Windows reabre o Edge dedicado minimizado quando necessário. Ative o monitor na Central e mantenha as sessões do Firebase e do MES válidas.</p>
+    <button type="button" id="toggle-schedule">Ativar coleta em segundo plano</button>
+    <p id="schedule-status" role="status"></p>
+  </section>
+</main>
+<script type="module" src="./setup.mjs"></script>
+</html>

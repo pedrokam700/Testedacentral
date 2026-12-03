@@ -5,12 +5,14 @@ import {createProductionCollector} from './production-capture.mjs';
 import {readingPeriod} from '../data/reading-period.mjs';
 import {LINE_IDS} from '../data/contract.mjs';
 import {collectionScope} from '../data/agent-contract.mjs';
+import {readLocal} from './local-reads.mjs';
 
 const live=['queued','running','cancelling'];
 const time=()=>new Date().toISOString();
 const exactSn=v=>typeof v==='string' && v.trim() && v.trim().length<=128 && !/[\x00-\x1f\x7f]/.test(v);
 
-export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Date(),interval=2000,updated=()=>{}}={}) {
+export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Date(),interval=2000,updated=()=>{},
+  background=false,scheduledOnly=false}={}) {
   const session=new AbortController();
   const investigate=createSnInvestigator(query);
   const readTrace=createTraceReader(query);
@@ -105,6 +107,16 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         return value;
       };
       const result=await investigate(job.scope,{checkpoint:cache,signal});
+      if(result.detected_type==='PCBA'){
+        const local=await readLocal(db,'/local/sn',new URLSearchParams({sn:job.scope.sn}));
+        result.local_snapshot=local;
+      }
+      for(const cycle of result.material_investigation?.observed_cycles||[]){
+        if(!cycle.failures.length)continue;
+        const cached=await readLocal(db,'/3012/history',new URLSearchParams({sn:cycle.pcba_sn}));
+        for(const failure of cycle.failures)failure.repairs=cached.rows.filter(row=>row.defect_code===failure.defect_code)
+          .map(row=>({...row,association:'same_pcba_candidate'}));
+      }
       await guard();
       return {result};
     }
@@ -199,7 +211,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
     if(!locks)return;
     await locks.request('central-api-job:'+db.uid,{ifAvailable:true},async lock=>{
       if(!lock || session.signal.aborted)return;
-      const job=(await list()).reverse().find(item=>live.includes(item.status));
+      const job=(await list()).reverse().find(item=>live.includes(item.status)&&(!scheduledOnly||item.scope.scheduled));
       if(!job)return;
       if(job.status==='cancelling'){
         await change(job.id,{status:'cancelled',stage:'cancelled',finished_at:time()});
@@ -232,14 +244,15 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
   }
   async function monitorTick(){
     const settings=await db.localGet('setting','monitor');
-    if(!settings?.enabled || document.hidden || clock().getTime()<Date.parse(settings.next_run_at))return;
+    if(!settings?.enabled || !background&&document.hidden || clock().getTime()<Date.parse(settings.next_run_at))return;
     await locks?.request('central-api-monitor:'+db.uid,{ifAvailable:true},async lock=>{
       if(!lock || session.signal.aborted)return;
       const fresh=await db.localGet('setting','monitor');
       if(!fresh?.enabled || clock().getTime()<Date.parse(fresh.next_run_at))return;
       try {
         const scope=await productionRequest({preset:'today',lines:fresh.lines});
-        if(!(await list()).some(j=>j.kind==='analysis' && live.includes(j.status)))await submit('analysis',scope);
+        if(!(await list()).some(j=>j.kind==='analysis' && live.includes(j.status)))
+          await submit('analysis',{...scope,scheduled:true});
       } finally {
         await db.localPut('setting','monitor',{...fresh,next_run_at:new Date(clock().getTime()+fresh.interval_minutes*60000).toISOString()});
       }

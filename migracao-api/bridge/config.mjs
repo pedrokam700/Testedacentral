@@ -1,9 +1,9 @@
 import {profileFromCatalog} from './profile.mjs';
 import {operations} from './allowed.mjs';
+import {catalogDigest} from './contracts.mjs';
 
 // Pin the reviewed private artifact by digest. The published source contains
 // no internal host, URL or source contract values.
-const approvedDigest='35763a99cc2a30dade5a4745230a56e833c2a03efb8af3466747230ace56f1ca';
 const catalog=document.querySelector('#catalog');
 const connect=document.querySelector('#connect');
 const status=document.querySelector('[role=status]');
@@ -16,12 +16,15 @@ catalog.onchange=async()=>{
   try {
     const bytes=await file.arrayBuffer();
     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-    if (digest!==approvedDigest) throw Error('Selecione a revisão do catálogo indicada no guia desta edição.');
-    const profile=profileFromCatalog(JSON.parse(new TextDecoder().decode(bytes)));
+    if (digest!==catalogDigest) throw Error('Selecione a revisão do catálogo indicada no guia desta edição.');
+    const source=JSON.parse(new TextDecoder().decode(bytes));
+    const profile=profileFromCatalog(source);
     if (catalog.files[0]!==file) return;
-    pending={origin:profile.origin,paths:Object.fromEntries(operations.map(op=>[op,profile.paths[op]]))};
-    const repair=JSON.parse(new TextDecoder().decode(bytes)).endpoints.find(item=>item.id==='defect-repair-query');
-    if(repair?.path && /^\/service\/[A-Za-z0-9_]+\.json$/.test(repair.path))pending.paths.repairs=repair.path;
+    pending={origin:profile.origin,catalogDigest,paths:Object.fromEntries(operations.map(op=>[op,profile.paths[op]]))};
+    for(const [key,id] of [['repairs','defect-repair-query'],['classification','fpy-second-list']]){
+      const entry=source.endpoints.find(entry=>entry.id===id);
+      if(entry?.path && /^\/service\/[A-Za-z0-9_]+\.json$/.test(entry.path))pending.paths[key]=entry.path;
+    }
     status.textContent='Catálogo conferido.';
     connect.disabled=false;
   } catch(error) { if(catalog.files[0]===file)status.textContent=error.message; }
@@ -46,20 +49,46 @@ connect.onclick=async()=>{
   finally { connect.disabled=false; catalog.disabled=false; }
 };
 
-const inspect=document.querySelector('#inspect');
-inspect.onclick=async()=>{
-  inspect.disabled=true;
+async function saveDiagnostic(button,view){
+  button.disabled=true;
   try {
     const {id:windowId}=await chrome.windows.getCurrent();
-    const response=await chrome.runtime.sendMessage({type:'inspect-3028',windowId});
-    if(!response?.receipt) throw Error(response?.error || 'Configuração das grades indisponível.');
+    const response=await chrome.runtime.sendMessage({type:'inspect-mes',windowId,view});
+    if(!response?.receipt) throw Error(response?.error || 'Configuração da consulta indisponível.');
     const file=new Blob([JSON.stringify(response.receipt,null,2)],{type:'application/json'});
     const link=document.createElement('a');
     link.href=URL.createObjectURL(file);
-    link.download='3028-configuracao-privada.json';
+    link.download=view+'-configuracao-privada.json';
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),10000);
-    status.textContent='Configuração das quatro grades salva. Guarde o arquivo no canal privado.';
+    status.textContent='Configuração salva. Compartilhe o diagnóstico no canal privado da equipe.';
   } catch(error) {status.textContent=error.message;}
-  finally {inspect.disabled=false;}
+  finally {button.disabled=false;}
+}
+for(const view of ['3028','3012']){
+  const button=document.querySelector('#inspect-'+view);
+  button.onclick=()=>saveDiagnostic(button,view);
+}
+const importButton=document.querySelector('#import');
+importButton.onclick=async()=>{
+  importButton.disabled=true;
+  try{
+    const file=document.querySelector('#contracts').files[0];
+    if(!file || file.size>35000)throw Error('Selecione o pacote assinado fornecido pela equipe responsável.');
+    const bundle=JSON.parse(await file.text());
+    const trusted=document.querySelector('#fingerprint').value.trim().toLowerCase().replaceAll(' ','');
+    const result=await chrome.runtime.sendMessage({type:'install-contracts',bundle,trusted});
+    if(!result?.ok)throw Error(result?.error||'Instalação do contrato recusada.');
+    status.textContent='Contratos instalados · revisão '+result.revision+'.';
+  }catch(error){status.textContent=error.message;}
+  finally{importButton.disabled=false;}
 };
+document.querySelector('#disable').onclick=async()=>{
+  const result=await chrome.runtime.sendMessage({type:'disable-contracts'});
+  status.textContent=result?.ok?'Contratos desativados neste posto.':result?.error||'Não foi possível desativar.';
+};
+const {contractApproval}=await chrome.storage.local.get('contractApproval');
+if(contractApproval?.trusted){
+  document.querySelector('#fingerprint').placeholder='Chave deste posto já conferida';
+  status.textContent=contractApproval.bundle?'Contratos instalados · revisão '+contractApproval.revision+'.':'Contratos desativados neste posto.';
+}

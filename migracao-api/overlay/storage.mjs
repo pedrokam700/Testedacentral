@@ -217,9 +217,10 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
         const key=(name,row)=>JSON.stringify(name==='material_reuse'
           ?[row.pcba_sn,row.current_defect_key,row.item_sn,row.part_number,row.bind_time_utc,row.unbind_time_utc]
           :name==='pcba_history'?[row.pcba_sn,row.hist_seq,row.defect_code,row.defect_desc,row.repair_status]
+          :name==='history_contexts'?[row.historical_pcba,row.hist_seq,row.current_pcba,row.current_defect_key,row.material_sn]
           :[row.pcba_sn,row.hist_seq,row.event_time,row.operation_code,row.station,row.operator_id,row.operator_name]);
         for(const [name,previous] of Object.entries(base.datasets)){
-          const enabled=trace.sources.includes({pcba_history:'debug',material_reuse:'materials',process_timeline:'process'}[name]);
+          const enabled=trace.sources.includes({pcba_history:'debug',history_contexts:'debug',material_reuse:'materials',process_timeline:'process'}[name]);
           const map=new Map(previous.map(row=>[key(name,row),row]));
           if(enabled) for(const row of trace.rows[name]){
             const idKey=key(name,row);

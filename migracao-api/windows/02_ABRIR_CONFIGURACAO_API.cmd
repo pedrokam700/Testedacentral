@@ -1,5 +1,10 @@
 @echo off
 setlocal
-set "CENTRAL_API_DIR=%LOCALAPPDATA%\Central-Trabalho-API"
-if not exist "%CENTRAL_API_DIR%" mkdir "%CENTRAL_API_DIR%"
-start "" explorer.exe "%CENTRAL_API_DIR%"
+cd /d "%~dp0"
+if not exist "runtime\node.exe" (
+  echo Extraia todo o ZIP da Central API em uma pasta nova.
+  pause
+  exit /b 1
+)
+"runtime\node.exe" serve.mjs --setup
+if errorlevel 1 pause

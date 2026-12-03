@@ -1,6 +1,6 @@
 import {inspect3028} from './inspect-3028.mjs';
 import {operations,gridNames} from './allowed.mjs';
-import {approved3028,approved3012} from './approved-3028.mjs';
+import {verifyContracts} from './contracts.mjs';
 
 const central='http://127.0.0.1:8876/Central-de-Controle-/';
 const settings=chrome.runtime.getURL('config.html');
@@ -21,39 +21,66 @@ async function mesTab(windowId) {
 
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   const proof=message?.type==='central-api-query' && sender.frameId===0 && sender.tab && sender.url?.split(/[?#]/)[0]===central;
-  const inspect=message?.type==='inspect-3028' && sender.url===settings && Number.isSafeInteger(message.windowId);
-  if(!proof && !inspect) return;
+  const background=message?.type==='central-api-query' && sender.frameId===0 && sender.tab &&
+    sender.url===central+'coleta-api.html' && ['capabilities','open-mes','grid-3028'].includes(message.operation);
+  const inspect=message?.type==='inspect-mes' && sender.url===settings && Number.isSafeInteger(message.windowId) &&
+    ['3012','3028'].includes(message.view);
+  const manage=sender.url===settings && ['install-contracts','disable-contracts'].includes(message?.type);
+  if(!proof && !background && !inspect && !manage) return;
   async function read(){
     if (busy) throw Error('Já há uma verificação 3028 em andamento.');
     busy=true;
     try {
-      if (proof && message.operation==='capabilities') {
-        const {profile}=await chrome.storage.local.get('profile');
-        return {configured:!!profile, production:profile && approved3028 ? approved3028.schema : null,repairs:!!(profile?.paths?.repairs && approved3012)};
+      const {profile,contractApproval,native3028,native3012}=await chrome.storage.local.get(['profile','contractApproval','native3028','native3012']);
+      if(manage){
+        if(message.type==='disable-contracts'){
+          if(contractApproval)await chrome.storage.local.set({contractApproval:{...contractApproval,bundle:null}});
+          return {ok:true};
+        }
+        const trusted=contractApproval?.trusted||message.trusted;
+        if(!/^[a-f0-9]{64}$/.test(trusted||'') || message.trusted && message.trusted!==trusted)
+          throw Error('Confira a impressão digital da chave da equipe por um canal separado.');
+        const validated=await verifyContracts(message.bundle,{trusted,profile,receipt:native3028,repairReceipt:native3012});
+        if(validated.revision<=(contractApproval?.revision||0))throw Error('Use uma revisão mais recente do pacote.');
+        await chrome.storage.local.set({contractApproval:{trusted,bundle:message.bundle,revision:validated.revision}});
+        return {ok:true,revision:validated.revision};
       }
-      if(proof && message.operation==='open-mes'){
-        const {profile}=await chrome.storage.local.get('profile');
+      let approval;
+      if((proof||background) && contractApproval?.bundle && ['capabilities','grid-3028','repairs'].includes(message.operation)){
+        approval=await verifyContracts(contractApproval.bundle,{
+          trusted:contractApproval.trusted,profile,receipt:native3028,repairReceipt:native3012
+        }).catch(()=>null);
+      }
+      if ((proof||background) && message.operation==='capabilities') {
+        return {configured:!!profile,production:approval?.production?.schema||null,repairs:!!approval?.repairs};
+      }
+      if((proof||background) && message.operation==='open-mes'){
         if(!profile)throw Error('Configure o catálogo privado no conector API.');
         const origin=new URL(profile.origin);
         const tabs=await chrome.tabs.query({windowId:sender.tab.windowId,url:origin.protocol+'//'+origin.hostname+'/asymes/*'});
         const tab=tabs.find(item=>item.url && new URL(item.url).origin===profile.origin &&
           new URL(item.url).pathname==='/asymes/home');
-        if(tab)await chrome.tabs.update(tab.id,{active:true});
-        else await chrome.tabs.create({url:profile.origin+'/asymes/home',windowId:sender.tab.windowId});
+        if(tab && !background)await chrome.tabs.update(tab.id,{active:true});
+        if(!tab)await chrome.tabs.create({url:profile.origin+'/asymes/home',windowId:sender.tab.windowId,active:!background});
+        if(background)await chrome.windows.update(sender.tab.windowId,{state:'minimized'}).catch(()=>{});
         return {ok:true};
       }
-      if (proof && !operations.includes(message.operation) && message.operation!=='grid-3028' && !(message.operation==='repairs' && approved3012)) throw Error('Consulta não autorizada.');
-      if (proof && message.operation==='grid-3028' &&
-          (!approved3028 || !gridNames.includes(message.filters?.grade))) throw Error('Contratos integrais da 3028 pendentes.');
-      const tab=await mesTab(proof?sender.tab.windowId:message.windowId);
+      if (proof && !operations.includes(message.operation) && message.operation!=='grid-3028' && !(message.operation==='repairs' && approval?.repairs)) throw Error('Consulta não autorizada.');
+      if ((proof||background) && message.operation==='grid-3028' &&
+          (!approval?.production || !gridNames.includes(message.filters?.grade))) throw Error('Contratos integrais da 3028 pendentes.');
+      const tab=await mesTab(inspect?message.windowId:sender.tab.windowId);
       if(inspect) {
-        const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',func:inspect3028});
-        if(!execution?.result) throw Error('A configuração da tela 3028 não está disponível.');
+        const repairPath=message.view==='3012' && profile?.paths?.repairs;
+        if(message.view==='3012' && !repairPath)throw Error('Reimporte o catálogo privado nesta edição.');
+        const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
+          func:inspect3028,args:[repairPath?'/asymes'+repairPath:null]});
+        if(!execution?.result) throw Error('A configuração da consulta não está disponível.');
+        await chrome.storage.local.set({[message.view==='3028'?'native3028':'native3012']:execution.result});
         return {receipt:execution.result};
       }
       try {
         return await chrome.tabs.sendMessage(tab.id,{type:'query-mes',operation:message.operation,
-          filters:message.filters,reviewed:message.operation==='grid-3028'?approved3028.routes:message.operation==='repairs'?approved3012:null},{frameId:0});
+          filters:message.filters,reviewed:message.operation==='grid-3028'?approval.production.routes:message.operation==='repairs'?approval.repairs:null},{frameId:0});
       } catch { throw Error('Recarregue a aba autenticada do A-MES para ativar o conector.'); }
     } finally {busy=false;}
   }

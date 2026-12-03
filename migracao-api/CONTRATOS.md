@@ -1,0 +1,28 @@
+# Revisar e distribuir contratos de leitura do MES
+
+A equipe responsável pela integração revisa as evidências da consulta nativa. O conector usa a revisão privada `f846e63482fff8ccbfb7c90dbe44074de56ab125` de MES-MULTIOPPO e exige a impressão digital do catálogo registrada em `bridge/contracts.mjs`. Revisão de contrato e versão da Central seguem ciclos separados.
+
+## Evidência necessária
+
+- **3028**. Um diagnóstico das quatro grades e uma consulta de leitura por grade. Confira método, codificação, filtros semânticos, parâmetros `page/start/limit`, envelope e prova de linha em resumo e detalhe. Reconfirme agrupamento e detalhe com a resposta da mesma linha e janela. Uma grade que não apresente dados suficientes deve permanecer pendente.
+- **3012**. Um diagnóstico da grade e a requisição/resposta no MES para um SN e período conhecidos. Confira os campos de SN, início, fim, formato do relógio, paginação e campos de autoria, comentário e horários. O leitor desta revisão aceita o formato de relógio explícito do formulário da Central API. Se o MES exigir outra representação, registre a evidência para adaptar o leitor. A URL da 3012 vem do catálogo.
+- Guarde metadados no canal privado. Os diagnósticos do conector têm nomes e tipos, sem valores. Se o proxy não expuser a configuração necessária, capture os mesmos metadados manualmente na aba Rede. Preserve a evidência nativa de linha, método e paginação antes de assinar.
+
+## Conteúdo do JSON revisado
+
+`format` tem valor `central-api-contracts-v1`. `catalogDigest` é o digest fixado no conector. `revision` é um inteiro crescente por posto e equipe. Uma instalação aceita `production`, `repairs` ou ambos. Uma revisão substitui o pacote ativo completo. Inclua novamente os contratos ainda válidos ao adicionar a segunda consulta.
+
+`production` contém `summary`, `classification`, `grouped` e `detail`. Cada grade tem `path`, `method`, `encoding`, `root`, `total`, `pageParam`, `startParam`, `limitParam`, `limit` e `lineField`. O caminho deve ser o da grade nativa na origem da sessão. Resumo e classificação também são vinculados ao catálogo fixado. Os nomes e a codificação precisam coincidir com as evidências. `lineField` só recebe um campo de linha observado, `lineId` ou `lineIdNew`. Para grades que não o informam, use `null`. O coletor rejeita resumo ou detalhe com registros sem prova da linha solicitada.
+
+`repairs` contém `method`, `encoding`, `root`, `total`, `pageParam`, `startParam`, `limitParam`, `limit` e `fields`. `fields` mapeia `sn`, `start_at` e `end_at`. Reenvie `line`, `model`, `defect_code`, `repair_code` e `defect_type` somente quando seus nomes e semântica estiverem revisados. As codificações aceitas nos dois contratos são `query` para GET e `json` ou `form` para POST. O pacote contém apenas metadados, sem valores ou credenciais.
+
+## Assinatura
+
+Na máquina da equipe responsável, fora do diretório Git, crie uma chave de revisão com Node.js 24. Envie a impressão digital por um canal distinto do pacote. Preserve a chave privada no armazenamento da equipe. Os caminhos abaixo são exemplos locais de arquivos.
+
+```text
+node sign-contracts.mjs init chave-privada.json
+node sign-contracts.mjs sign chave-privada.json contrato-revisado.json contratos-assinados.json
+```
+
+Envie apenas `contratos-assinados.json` ao posto. O conector confere assinatura, versão, catálogo, diagnóstico da tela e campos aceitos. **Desativar contratos** revoga a aprovação local imediatamente. A reinstalação exige uma revisão maior assinada pela mesma chave. Para trocar a chave por decisão da equipe, remova e instale novamente a extensão no perfil dedicado e confirme a nova impressão digital.

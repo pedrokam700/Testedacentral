@@ -33,6 +33,23 @@ try {
   if (!originalKey) throw Error('Configuração Firebase da base não identificada.');
   const deniedKey = createHash('sha256').update(originalKey).digest('hex');
   await writeFile(join(app,'ames','api-migration','firebase-deny.mjs'), 'export default '+JSON.stringify(deniedKey)+';\n');
+  const rules=await readFile(join(input,'firestore.rules'),'utf8');
+  const rulesStart=rules.indexOf('      allow create: if signedIn()');
+  const rulesEnd=rules.indexOf('      allow update: if isAdmin()',rulesStart);
+  const publicationStart=rules.indexOf('    // MES v2:');
+  const publicationEnd=rules.indexOf('    match /workShifts/',publicationStart);
+  if([rulesStart,rulesEnd,publicationStart,publicationEnd].some(value=>value<0))
+    throw Error('Estrutura das regras Firebase da base mudou.');
+  const pilotRules=rules.slice(0,rulesStart)+
+    "      allow create: if isAdmin() || (signedIn() && request.auth.uid == userId\n"+
+    "        && request.auth.uid == BOOTSTRAP_UID && request.auth.token.email == BOOTSTRAP_EMAIL\n"+
+    "        && request.resource.data.email == request.auth.token.email\n"+
+    "        && request.resource.data.disabled == false && request.resource.data.role == 'admin');\n"+
+    rules.slice(rulesEnd,publicationStart)+rules.slice(publicationEnd);
+  await mkdir(join(output,'configurar'));
+  await cp(join(here,'setup'),join(output,'configurar'),{recursive:true});
+  await cp(join(here,'coleta-api.html'),join(app,'coleta-api.html'));
+  await writeFile(join(output,'configurar','firebase-rules.txt'),pilotRules);
   const replace = async (name, pattern, replacement) => {
     const path = join(app, name);
     const source = await readFile(path, 'utf8');
@@ -71,7 +88,7 @@ try {
   await replace('ames/agent-client.mjs', /const canOpenOfficial=.*;\n  const canPairFromOfficial=.*;/,
     'const canOpenOfficial=()=>false;\n  const canPairFromOfficial=()=>false;');
   // Keep the existing offline shell and notifications on the separate origin.
-  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','storage','production-proof','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs'];
+  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','storage','production-proof','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background'];
   const cacheVersion = createHash('sha256').update(baseline.sha).update(await readFile(new URL(import.meta.url)));
   for (const file of workerFiles) cacheVersion.update(await readFile(join(here,'overlay',file+'.mjs')));
   await replace('sw.js', /^const CACHE_REVISION=[^;]+;/m,
@@ -114,11 +131,6 @@ try {
     .replace('async function page(path, format, payload)', 'const deadline = AbortSignal.timeout(25000);\n  async function page(path, format, payload)'));
   const grid = await readFile(join(here,'overlay','production-http.mjs'),'utf8');
   await writeFile(join(output,'conector-api','grid-client.js'), grid.replace(/^export /gm,''));
-  // The standard distribution never includes a private endpoint contract.
-  const approved = process.argv.includes('--private-3028') ? JSON.parse(await readFile(join(here,'3028.local.json'))) : null;
-  const repair = process.argv.includes('--private-3012') ? JSON.parse(await readFile(join(here,'3012.local.json'))) : null;
-  await writeFile(join(output,'conector-api','approved-3028.mjs'), 'export const approved3028='+JSON.stringify(approved)+
-    ';\nexport const approved3012='+JSON.stringify(repair)+';\n');
   await cp(join(here, 'bridge','mes-tab.js'), join(output, 'conector-api', 'mes-tab.js'));
   const apiRevision = git(['-C', here, 'rev-parse', 'HEAD']);
   const workingChanges = git(['-C', here, 'status', '--porcelain', '--', '.', '../central-mes-api']);

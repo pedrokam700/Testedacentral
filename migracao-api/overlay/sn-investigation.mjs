@@ -23,6 +23,7 @@ export function projectDebug(rows,sn) {
     if(txt(row.lotId)!==sn || !/^\d+$/.test(txt(row.defectHistSeq)))continue;
     const entry={pcba_sn:sn,hist_seq:txt(row.defectHistSeq),defect_code:txt(row.defectCode),
       defect_desc:txt(row.defectDescription),station:txt(row.defectOper),material_id:txt(row.defectMaterialId),
+      defect_location:txt(row.defectLocation),defect_type:txt(row.defectType),
       repair_status:txt(row.repairStatus),defect_time:null};
     const old=unique.get(entry.hist_seq);
     if(old && JSON.stringify(old)!==JSON.stringify(entry))throw Error('A 2114 devolveu dois registros diferentes com a mesma sequência.');

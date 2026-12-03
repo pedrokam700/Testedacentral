@@ -28,3 +28,11 @@
 ## Ponto de retomada
 
 O trabalho após o checkpoint anterior `be1b977` acrescentou a execução local, o conector das fontes confirmadas e o runtime portátil. Próxima verificação externa é o piloto do procedimento acima. Para reproduzir a validação de laboratório, consulte os comandos no README. A rede do MES real e o ambiente Firebase de teste continuam indisponíveis nesta sessão. [Comandos](README.md) · [Decisão A](ADR-001.md)
+
+## Preparação do posto e contratos locais
+
+A revisão de uso adiciona o assistente Firebase na origem local. O usuário abre o projeto independente, ativa E-mail/senha, cria a conta de teste, informa configuração Web, e-mail e UID, publica as regras geradas e entra. A primeira escrita de perfil administrativo exige o UID e e-mail combinados. As regras do piloto mantêm a publicação A-MES desabilitada. O processo de laboratório valida a geração e a persistência local. Login no projeto de teste do posto ainda exige o projeto provisionado.
+
+O conector recebe o catálogo privado fixado e o pacote de contratos com assinatura ECDSA P-256. É necessário conferir a impressão digital da chave da equipe por um canal distinto na primeira importação. A revisão cresce, os métodos e envelopes precisam passar pelos validadores, as grades precisam coincidir com o diagnóstico nativo e a rota 3012 vem do catálogo. A troca de contrato ocorre localmente sem compilação. A primeira sequência reúne diagnósticos da 3028 e 3012 na mesma sessão. [Procedimento no posto](HOMOLOGACAO.md) · [Procedimento da equipe revisora](CONTRATOS.md)
+
+O agendador opcional registra uma tarefa Windows da edição API para o usuário interativo. O coletor reabre o Edge dedicado em janela minimizada e usa sessões válidas. O funcionamento com a Central fechada, reinício e dois perfis no posto ainda exige homologação. O histórico de reuso passou a recuperar a sequência 2114 de PCBAs anteriores vinculadas e o XLSX ganhou abas de FPY, base, PCBA, material, processo e reparos. A equivalência integral do reuso, das atribuições AT e do layout V0.16 permanece aberta. [Matriz](EQUIVALENCIA.md)

@@ -226,6 +226,8 @@ try {
       const otherLineKnowledge=await search('TAN10102','TRACE-MATERIAL');
       const repairKnowledge=(await search('TAN10103','F-REPAIR Comentário'))[0];
       const local=await readLocal(db,'/local/sn',new URLSearchParams({sn:'TRACE-OLD-BOARD'}));
+      const excel=await readLocal(db,'/export/excel/download',new URLSearchParams({line:'TAN10103',snapshot_id:future.snapshot_id}));
+      const workbook=globalThis.XLSX.read(await excel.arrayBuffer());
       const atBoundary=await readLocal(db,'/3012/history',new URLSearchParams({
         sn:'TRACE-OLD-BOARD',start_at:'2024-01-01',end_at:'2024-01-01T13:00Z'
       }));
@@ -248,14 +250,18 @@ try {
         repairName:repairs[0]?.repair_user_name,
         independentRepair,resumedWithoutReads,repairBoards:repairReport.completed,repairCoverage:repairReport.status,
         componentKnowledge:componentKnowledge?.source,otherLineKnowledge:otherLineKnowledge.length,
-        repairKnowledge:repairKnowledge?.source,localRepairs:local.repair_3012.length,excludedBoundary:atBoundary.rows.length};
+        repairKnowledge:repairKnowledge?.source,localRepairs:local.repair_3012.length,excludedBoundary:atBoundary.rows.length,
+        previousDebug:future.datasets.history_contexts[0]?.historical_pcba,previousClock:future.datasets.history_contexts[0]?.defect_time,
+        exportTop:!!workbook.Sheets.TOP3_FPY,exportMaterial:!!workbook.Sheets.HIST_MATERIAL,
+        exportRepair:globalThis.XLSX.utils.sheet_to_json(workbook.Sheets.REPAROS_3012).length};
     } finally {engine.stop();db.close();}
   });
   assert.deepEqual(operation,{grades:16,saved:2,stableId:true,matches:['TRACE-OLD-BOARD'],
     historicalTime:null,process:'2024-01-01T09:02:00',status:'done',cancelled:'cancelled',
     rejectedScope:true,repairComment:'Comentário sintético',repairAuthor:'USER-TRACE',repairName:null,
     independentRepair:true,resumedWithoutReads:true,repairBoards:2,repairCoverage:'partial',componentKnowledge:'3074 · vínculo',
-    otherLineKnowledge:0,repairKnowledge:'3012 · registro de reparo',localRepairs:1,excludedBoundary:0});
+    otherLineKnowledge:0,repairKnowledge:'3012 · registro de reparo',localRepairs:1,excludedBoundary:0,
+    previousDebug:'TRACE-OLD-BOARD',previousClock:null,exportTop:true,exportMaterial:true,exportRepair:2});
   await context.setOffline(true);
   assert.equal(await page.evaluate(async()=>{
     const r=await window.caseData.integration.client.savedSnHistory({sn:'TEST-BOARD'});

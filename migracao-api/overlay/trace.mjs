@@ -29,6 +29,7 @@ export function materialAtOccurrence(rows,link,occurrence){
     current_defect_key:occurrence.defect_key,bind_time_utc:bound.bind,unbind_time_utc:bound.unbind,
     previous_pcbas:previous,previous_pcbas_json:JSON.stringify(previous),current_pcba_confirmed:true,
     previous_pcba_count:previous.length?previous.length:null,
+    total_pcba_count_known_now:previous.length?previous.length+1:null,
     // An observed prefix does not establish the first use or full ordinal.
     relation_to_current_failure:null,source_view:'3074'};
 }
@@ -37,7 +38,7 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
   return async function trace(snapshot,mode,{checkpoint,signal,defects=snapshot.datasets.defects}){
     const boards=unique(defects.map(row=>row.pcba_sn));
     const byPcba=Map.groupBy(defects,row=>row.pcba_sn);
-    const rows={pcba_history:[],material_reuse:[],process_timeline:[]};
+    const rows={pcba_history:[],material_reuse:[],history_contexts:[],process_timeline:[]};
     const warnings=[];
     const modes={
       full:['materials','debug','process'],reuse_only:['materials','debug'],process_only:['process']
@@ -60,6 +61,21 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
     const shifts=sources.includes('debug')?await read('shifts',{}):[];
     const shiftCodes=unique((shifts||[]).map(row=>text(row.key1)).filter(Boolean));
     if(sources.includes('debug')&&(!shiftCodes.length||shiftCodes.length>maxShifts))warnings.push('2114 · cobertura parcial de turnos.');
+    const seenDebug=new Map();
+    async function debug(sn){
+      if(seenDebug.has(sn))return seenDebug.get(sn);
+      if(seenDebug.size>=maxBoards)return [];
+      const combined=[];
+      for(const shift of shiftCodes.slice(0,maxShifts)){
+        const subset=await read('debug',{sn,shift});
+        if(subset)combined.push(...subset);
+      }
+      let records=[];
+      try{records=projectDebug(combined,sn).map(row=>({...row,source_view:'2114'}));}
+      catch(error){warnings.push(error.message);}
+      seenDebug.set(sn,records);
+      return records;
+    }
     let parts=0;
     for(const sn of boards.slice(0,maxBoards)){
       const product=unique(byPcba.get(sn).map(row=>row.product));
@@ -68,18 +84,12 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
         const evidence=await read('process',{sn});
         for(const row of projectPassages(evidence||[],sn)){
           if(!row.hist_seq || !row.event_time || row.line && row.line!==snapshot.line_id)continue;
-          rows.process_timeline.push({...row,product:boardProduct,process:row.operation_name,station:row.operation_code,
+          rows.process_timeline.push({...row,product:boardProduct,process:row.operation_name,station:row.station||row.operation_code,
             valid:true,source_view:'3022',provenance:{adapter:{hist_seq:row.hist_seq,observed_line:row.line||null}}});
         }
       }
       if(sources.includes('debug')){
-        const combined=[];
-        for(const shift of shiftCodes.slice(0,maxShifts)){
-          const subset=await read('debug',{sn,shift});
-          if(subset)combined.push(...subset);
-        }
-        try{rows.pcba_history.push(...projectDebug(combined,sn).map(row=>({...row,product:boardProduct,source_view:'2114'})));}
-        catch(error){warnings.push(error.message);}
+        rows.pcba_history.push(...(await debug(sn)).map(row=>({...row,product:boardProduct})));
       }
       if(sources.includes('materials')){
         const bindings=await read('materials',{sn});
@@ -93,6 +103,30 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
             const record=materialAtOccurrence(reverse,link,occurrence);
             if(record)rows.material_reuse.push({...record,product:occurrence.product,pcba_sn:sn});
           }
+        }
+      }
+    }
+    if(sources.includes('debug')){
+      const selected=new Set(boards.slice(0,maxBoards));
+      const saved=new Set(rows.pcba_history.map(row=>JSON.stringify([row.pcba_sn,row.hist_seq])));
+      const linked=new Map();
+      for(const binding of rows.material_reuse)for(const previous of binding.previous_pcbas){
+        if(!linked.has(previous))linked.set(previous,[]);
+        linked.get(previous).push(binding);
+      }
+      if([...linked.keys()].filter(sn=>!selected.has(sn)).length+selected.size>maxBoards)
+        warnings.push('2114 · parte das PCBAs anteriores excede o limite local.');
+      for(const [previous,bindings] of linked){
+        for(const row of await debug(previous)){
+          const key=JSON.stringify([row.pcba_sn,row.hist_seq]);
+          if(!saved.has(key)){rows.pcba_history.push(row);saved.add(key);}
+          for(const binding of bindings)rows.history_contexts.push({
+            ...row,current_pcba:binding.current_pcba_sn,historical_pcba:previous,
+            current_defect_key:binding.current_defect_key,material_sn:binding.material_sn,material_type:binding.item_type,
+            context_kind:'previous_material_pcba',product:binding.product,relation:'UNKNOWN',
+            provenance:{contexts:[{pcba_sn:previous,product:binding.product,line_id:snapshot.line_id,
+              kind:'previous_material_pcba',defect_key:binding.current_defect_key}]}
+          });
         }
       }
     }

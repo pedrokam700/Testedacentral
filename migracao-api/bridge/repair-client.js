@@ -14,6 +14,10 @@ async function readRepairs(profile,contract,scope){
   const keys=['sn','start_at','end_at','line','model','defect_code','repair_code','defect_type'];
   if(!scope || !['sn','start_at','end_at'].every(key=>typeof scope[key]==='string' && scope[key]))
     throw Error('A 3012 exige SN e janela explícitos.');
+  const time=/^\d{4}-\d{2}-\d{2}[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-]\d{2}:\d{2})?$/;
+  if(!/^[^\s\x00-\x1f\x7f]{1,128}$/.test(scope.sn) || !time.test(scope.start_at) || !time.test(scope.end_at) ||
+      scope.start_at.replace(' ','T')>=scope.end_at.replace(' ','T') || scope.line && !/^TAN1010[123]$/.test(scope.line))
+    throw Error('SN, linha ou período fora do escopo autorizado da 3012.');
   const payload={};
   for(const key of keys)if(scope[key]){
     if(!field(fields[key]) || typeof scope[key]!=='string' || scope[key].length>128)
