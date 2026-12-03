@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2c2ebb4755ffb309cf12799f5be30154ff87afab
+          ref: 8949e4f9fc2d5bbc52c0a70412a3c521f4fdc924
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -36,6 +37,10 @@ jobs:
           compression-level: 0
   portable:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        previous: [legacy, operational]
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
@@ -109,6 +114,13 @@ jobs:
             }
             Write-Host "Pacote Windows aprovado no runner, fonte $($ready.apiRevision)"
           } finally { Stop-Process -Id $service.Id -ErrorAction SilentlyContinue }
+      - uses: actions/download-artifact@v4
+        if: matrix.previous == 'operational'
+        with:
+          name: Central-API-Windows-x64
+          path: previous
+          run-id: 47171421548
+          github-token: ${{ github.token }}
       - name: Atualizar pacote anterior e proteger processos alheios
         shell: pwsh
         run: |
@@ -129,17 +141,40 @@ jobs:
             }
             throw "Porta indisponível para $Path"
           }
-          Invoke-WebRequest 'https://raw.githubusercontent.com/pedrokam700/Testedacentral/8714d55fb7fb96a7ec114ef4861b43e0dfd41bf0/pacotes/Central-API-Windows-x64.zip' -OutFile $zip
-          if ((Get-FileHash $zip).Hash.ToLower() -ne 'e5dea8b8e240ddc5709c6e41c6c0f7ebabceffe01fc7dfef9f14782f2101f8d7') {
+          $oldRevision = 'b7fc05e*'
+          $oldDigest = 'e5dea8b8e240ddc5709c6e41c6c0f7ebabceffe01fc7dfef9f14782f2101f8d7'
+          if ('${{ matrix.previous }}' -eq 'operational') {
+            $zip = Join-Path $PWD 'previous/Central-API-Windows-x64.zip'
+            $oldRevision = '2c2ebb4*'
+            $oldDigest = 'd91bcf7a6dbf324da35e0d41fa913db24077c879d4782f1493663d22542676ef'
+          } else {
+            Invoke-WebRequest 'https://raw.githubusercontent.com/pedrokam700/Testedacentral/8714d55fb7fb96a7ec114ef4861b43e0dfd41bf0/pacotes/Central-API-Windows-x64.zip' -OutFile $zip
+          }
+          if ((Get-FileHash $zip).Hash.ToLower() -ne $oldDigest) {
             throw 'Pacote anterior diverge do original aprovado'
           }
           Expand-Archive -LiteralPath $zip -DestinationPath $old
+          $edgeProfile = Join-Path $env:LOCALAPPDATA 'Central-Trabalho-API/EdgeProfile/Default'
+          $activeExtension = Join-Path $env:RUNNER_TEMP 'Conector carregado em outra pasta'
+          $oldExtension = Join-Path $old 'dist/conector-api'
+          $unmodified = (Get-FileHash (Join-Path $oldExtension 'manifest.json')).Hash
+          Copy-Item -LiteralPath $oldExtension -Destination $activeExtension -Recurse
+          $id = 'abcd' * 8
+          $settings = @{extensions = @{settings = @{$id = @{location = 4; path = $activeExtension}}}}
+          $state = Join-Path $edgeProfile "Local Extension Settings/$id"
+          New-Item -Path $state -Type Directory -Force | Out-Null
+          $stateFile = Join-Path $state 'synthetic-test.txt'
+          Set-Content -LiteralPath $stateFile -Value 'estado local sintético'
+          $preferences = Join-Path $edgeProfile 'Secure Preferences'
+          $settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $preferences
+          $preferencesHash = (Get-FileHash $preferences).Hash
+          $stateHash = (Get-FileHash $stateFile).Hash
           $legacy = Start-Process -FilePath (Join-Path $old 'runtime/node.exe') -ArgumentList 'serve.mjs' -WorkingDirectory $old -PassThru
           $updater = $null
           $owner = $null
           try {
             $initial = Wait-Api '/api-build.json'
-            if ($initial.apiRevision -notlike 'b7fc05e*') { throw 'Serviço anterior incorreto' }
+            if ($initial.apiRevision -notlike $oldRevision) { throw 'Serviço anterior incorreto' }
             $oldHash = (Get-FileHash $config).Hash
             & $runtime (Join-Path $root 'serve.mjs') --setup *> "$env:RUNNER_TEMP/serve-reuse.txt"
             if ($LASTEXITCODE -eq 0 -or (Wait-Api '/api-build.json').apiRevision -ne $initial.apiRevision) {
@@ -164,9 +199,14 @@ jobs:
             if ($owner.revision -ne $expected) { throw "Atualização não concluiu. $((Get-Content $log,$err) -join ' ')" }
             $legacy.Refresh()
             if (!$legacy.HasExited -or (Get-FileHash $config).Hash -ne $oldHash) { throw 'Serviço anterior ou configuração incorreta' }
-            $ext = Get-Content -Raw (Join-Path $old 'dist/conector-api/manifest.json') | ConvertFrom-Json
-            if ($ext.version -ne '0.4.0') { throw 'Conector não foi promovido no diretório existente' }
-            Write-Host "Atualização b7fc05e -> $expected e preservação da configuração verificadas"
+            $ext = Get-Content -Raw (Join-Path $activeExtension 'manifest.json') | ConvertFrom-Json
+            if ($ext.version -ne '0.5.0' -or $owner.extensionVersion -ne $ext.version) { throw 'Conector não foi promovido na pasta registrada' }
+            if ((Get-FileHash (Join-Path $oldExtension 'manifest.json')).Hash -ne $unmodified -or
+                (Get-FileHash $preferences).Hash -ne $preferencesHash -or (Get-FileHash $stateFile).Hash -ne $stateHash) {
+              throw 'Alterou perfil, estado ou conector de outra pasta'
+            }
+            if ($owner.schedule) { throw 'Agenda foi ativada sem autorização' }
+            Write-Host "Atualização $($initial.apiRevision) -> $expected, preferências e estado preservados"
           } finally {
             if ($owner -and $owner.pid) { Stop-Process -Id $owner.pid -ErrorAction SilentlyContinue }
             if ($updater) { Stop-Process -Id $updater.Id -ErrorAction SilentlyContinue }
