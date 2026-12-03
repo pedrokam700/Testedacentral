@@ -40,3 +40,9 @@ test('accepts failure records when the summary legitimately has no production',(
   assert.equal(data.counts.summaryDefectiveUnits,null);
   assert.equal(data.counts.nativeOccurrences,3);
 });
+
+test('rejects a confirmed clock outside the period and retains an unproven clock',()=>{
+  const late={...row,defectTime:'2026-12-02T12:32:00-03:00',timeZone:'12'};
+  assert.throws(()=>qualifyProductionEvidence({...full(),detail:grid([late])},scope),/fora da janela/);
+  assert.equal(qualifyProductionEvidence({...full(),detail:grid([{...late,timeZone:''}])},scope).grids.detail.length,1);
+});

@@ -42,3 +42,21 @@ connect.onclick=async()=>{
   } catch(error) { status.textContent=error.message; }
   finally { connect.disabled=false; catalog.disabled=false; }
 };
+
+const inspect=document.querySelector('#inspect');
+inspect.onclick=async()=>{
+  inspect.disabled=true;
+  try {
+    const {id:windowId}=await chrome.windows.getCurrent();
+    const response=await chrome.runtime.sendMessage({type:'inspect-3028',windowId});
+    if(!response?.receipt) throw Error(response?.error || 'Configuração das grades indisponível.');
+    const file=new Blob([JSON.stringify(response.receipt,null,2)],{type:'application/json'});
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(file);
+    link.download='3028-configuracao-privada.json';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+    status.textContent='Configuração das quatro grades salva. Guarde o arquivo no canal privado.';
+  } catch(error) {status.textContent=error.message;}
+  finally {inspect.disabled=false;}
+};

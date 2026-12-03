@@ -5,8 +5,8 @@ import {matchesReadingPeriod, readingPeriod} from '../data/reading-period.mjs';
 
 const json = (value, status=200) => Response.json(value, {status});
 const head = payload => {
-  const {datasets,insights,...metadata} = payload;
-  return metadata;
+  const {datasets,insights,api_3028,...metadata} = payload;
+  return api_3028 ? {...metadata,api_3028:{counts:api_3028.counts}} : metadata;
 };
 
 export function createAgentFetch(open, {now=()=>new Date()}={}) {

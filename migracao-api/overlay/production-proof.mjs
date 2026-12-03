@@ -14,6 +14,17 @@ function stable(value) {
 const population=(rows,omit=new Set())=>JSON.stringify(rows.map(row=>
   JSON.stringify(stable(Object.fromEntries(Object.entries(row).filter(([key])=>!omit.has(key)))))).sort());
 
+const plantClock=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',
+  month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+function clockEvidence(row) {
+  const value=row.defectTime;
+  if(typeof value!=='string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) || !Number.isFinite(Date.parse(value)))return null;
+  const p=Object.fromEntries(plantClock.formatToParts(new Date(value)).map(x=>[x.type,x.value]));
+  const bucket=normalize(row.timeZone);
+  return /^\d{1,2}$/.test(bucket) && Number(bucket)===Number(p.hour)
+    ? p.year+p.month+p.day+p.hour+p.minute+p.second : null;
+}
+
 function checkedGrid(name, source, scope) {
   if (!source || !Array.isArray(source.first) || !source.first.length || !Array.isArray(source.recheck) ||
       source.first.length!==source.recheck.length || !Number.isSafeInteger(source.limit) || source.limit<1)
@@ -50,8 +61,13 @@ function checkedGrid(name, source, scope) {
     const proven=source.lineField && ['lineId','lineIdNew'].includes(source.lineField) && normalize(row[source.lineField])===scope.lineId;
     if (fields.some(value=>value!==scope.lineId) || (['summary','detail'].includes(name) && !proven))
       throw Error(name+' · linha da resposta não comprovada.');
-    if (name==='detail' && (!normalize(row.lotId) || !normalize(row.productModel || row.prodModel)))
-      throw Error(name+' · ocorrência sem SN ou produto.');
+    if (name==='detail') {
+      if (!normalize(row.lotId) || !normalize(row.productModel || row.prodModel))
+        throw Error(name+' · ocorrência sem SN ou produto.');
+      const observed=clockEvidence(row);
+      if (observed && (observed<scope.dateFrom+scope.startTimeZone+'0000' || observed>scope.dateTo+scope.endTimeZone+'0000'))
+        throw Error(name+' · relógio corroborado fora da janela.');
+    }
   }
   return rows;
 }

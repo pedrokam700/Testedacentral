@@ -13,6 +13,8 @@ A autenticação exige um projeto Firebase de teste com Email/Senha, regras e us
 
 A verificação parcial da 3028 usa a pasta `dist/conector-api` como extensão de desenvolvimento em perfil separado. No menu da extensão, importe o catálogo da revisão `f846e63482fff8ccbfb7c90dbe44074de56ab125` que a equipe compartilhou em privado. A extensão pede acesso somente ao endereço indicado pelo catálogo conferido. Após autorização, recarregue a aba autenticada do MES. Na mesma janela, use **Console MES → Monitoramento → Verificar API 3028**. Use somente em ambiente de ensaio ou quando o piloto de leitura no MES estiver autorizado.
 
+Com a tela nativa **3028** aberta, o botão **Salvar configuração das grades 3028** no conector registra os metadados locais dos quatro leitores. O arquivo contém nomes de parâmetros e caminhos, sem cookies, valores de filtros ou registros de produção. Trate-o como informação privada. A leitura dessa configuração não inicia consultas. A coleta integral permanece em laboratório até os contratos HTTP das quatro grades serem confirmados.
+
 ## Testes
 
 - `node --test test/*.test.mjs` verifica as quatro grades e a comparação de populações.

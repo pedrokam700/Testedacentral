@@ -1,0 +1,50 @@
+const grades=['summary','classification','grouped','detail'];
+const encodings=['json','form','query'];
+const field=value=>typeof value==='string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(value);
+
+// Only combine a reviewed private profile with the four per-grade protocols.
+// The request side of the connector accepts a grade and filters, never a URL.
+export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
+  if (typeof origin!=='string' || origin!==new URL(origin).origin) throw Error('Origem do MES inválida.');
+  const routes=new Map();
+  for (const grade of grades) {
+    const route=profile?.[grade];
+    if(route?.approved!==true || typeof route.path!=='string' ||
+       !/^\/asymes\/service\/[A-Za-z0-9_]+\.json$/.test(route.path) ||
+       !encodings.includes(route.encoding) || !['GET','POST'].includes(route.method) ||
+       (route.method==='GET')!==(route.encoding==='query') ||
+       ![route.root,route.total,route.pageParam,route.startParam,route.limitParam].every(field) ||
+       new Set([route.pageParam,route.startParam,route.limitParam]).size!==3) {
+      throw Error('Contrato HTTP 3028 não aprovado para '+grade+'.');
+    }
+    routes.set(grade,Object.freeze({...route}));
+  }
+  return async(grade,request,{signal}={})=>{
+    const route=routes.get(grade);
+    if(!route)throw Error('Grade 3028 desconhecida.');
+    const {page,start,limit,...filters}=request;
+    const body={...filters,[route.pageParam]:page,[route.startParam]:start,[route.limitParam]:limit};
+    const url=new URL(route.path,origin);
+    const query=new URLSearchParams(body);
+    const params={method:route.method,credentials:'same-origin',redirect:'error',cache:'no-store',
+      signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000),
+      headers:{Accept:'application/json, text/plain'}};
+    if(route.encoding==='query')url.search=query;
+    else if(route.encoding==='form')params.body=query;
+    else {
+      params.headers['Content-Type']='application/json; charset=UTF-8';
+      params.body=JSON.stringify(body);
+    }
+    const response=await fetcher(url,params);
+    if(response.status===401 || response.status===403)throw Error('Acesso do A-MES indisponível para '+grade+'.');
+    if(!response.ok)throw Error(grade+' · HTTP '+response.status+'.');
+    let data;
+    try { data=await response.json(); }
+    catch { throw Error(grade+' · sessão ou resposta JSON indisponível.'); }
+    if(data?.success!==true || data?.msgcode!=='CMN-0000')throw Error(grade+' · retorno de negócio sem sucesso.');
+    const total=data[route.total];
+    const rows=data[route.root]===null && total===0 ? [] : data[route.root];
+    if(!Array.isArray(rows) || !Number.isSafeInteger(total) || total<0)throw Error(grade+' · envelope inválido.');
+    return {request,total,rows};
+  };
+}

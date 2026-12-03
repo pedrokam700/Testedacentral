@@ -1,20 +1,21 @@
-# Handoff · 02/12/2026
+# Handoff · 03/12/2026
 
 ## Base e procedência
 
-- Base de trabalho `c501ea5bed85c11c91e7beb615a307df17195beb`, SHA de produto do pacote qualificado em laboratório. As regressões e a instalação de laboratório estão na Issue #99. A homologação física está pendente. [PR #98](https://github.com/pedrokam700/Central-de-Controle-/pull/98) · [Issue #99](https://github.com/pedrokam700/Central-de-Controle-/issues/99)
+- O primeiro checkpoint usou `c501ea5bed85c11c91e7beb615a307df17195beb`, SHA de produto do pacote qualificado em laboratório. As regressões e a instalação de laboratório estão na Issue #99. A homologação física está pendente. [PR #98](https://github.com/pedrokam700/Central-de-Controle-/pull/98) · [Issue #99](https://github.com/pedrokam700/Central-de-Controle-/issues/99)
 - O anexo AMES (15).zip excede 32 MiB. O GitHub retornou metadados e digest do artefato 15635229974 e o download do artefato retornou HTTP 403. O build foi reconstruído do SHA Git com a receita canônica. A equivalência binária com o anexo e o SHA instalado no posto continuam abertos.
 - O HEAD da PR #98 avançou durante o trabalho para `4da4e971`. O diff acrescenta 46 linhas em um teste de reprodução do Dashboard de reuso. O código do produto segue igual ao SHA qualificado.
+- Base de trabalho atual `a07c5e260655c7c1a5fe070598cfb7d549b798c0`, com cinco gates sintéticos concluídos e artefato 15645015233 vinculado à execução Windows. Incorpora correções de nomes/duplicidade no Dashboard de reuso e preserva a resolução anterior nas demais telas. O SHA do anexo e a instalação do posto permanecem sem confirmação. [Qualificação Windows](https://github.com/pedrokam700/Central-de-Controle-/actions/runs/46949379288)
 - A última release principal aponta para `b283b176`. O trabalho pós-release da PR #98 inclui histórico de componentes, paginação 3028 integral, recuperação de extrações, retomada por evidência, reuso, campos técnicos e projeção canônica v15.
-- A referência do código API é o commit deste diretório. Use `git log -1 -- migracao-api` no Testedacentral para recuperar o SHA. O build gera `dist/api-build.json` com a base Python, a edição e a política de publicação.
+- A referência do código API é o commit deste diretório. Use `git log -1 -- migracao-api` no Testedacentral para recuperar o SHA. O primeiro checkpoint publicado foi `a21f42558fccccff6783aaa97ba1cc43b3f9abe0`. O build gera `dist/api-build.json` com a base Python, a edição e a política de publicação.
 
 ## Fronteiras do agente
 
 | Responsabilidade | Código na base | Estado da migração |
 | --- | --- | --- |
 | Transporte da interface e estados de jobs | `ames/agent-client.mjs`, `ames/data/agent-contract.mjs`, `ames/integration-session.mjs` | O cliente original recebe um transporte isolado para revisões e histórico. Jobs, comandos e agendamento aguardam o motor integral. |
-| Coleta, sessão, paginação e recuperação | `ames/agent/agent.py`, `comment_provenance_3028.py`, `mes_scheduler.py`, adaptadores da pasta agent e `ames/factory-engine/` | Resumo 3028 consulta a sessão por API e grava recibo parcial. As verificações de escopo e releitura das quatro grades têm testes sintéticos. |
-| Identidade, multiplicidade, enriquecimento e cache | `ames/agent/canonical.py`, `store.py`, motor de rastreabilidade e enriquecimento | Suporte a revisões imutáveis e histórico pela interface existente. A geração de identidades equivalentes, projeção do detalhe, checkpoints e cache por componente aguardam as fontes completas. |
+| Coleta, sessão, paginação e recuperação | `ames/agent/agent.py`, `comment_provenance_3028.py`, `mes_scheduler.py`, adaptadores da pasta agent e `ames/factory-engine/` | Resumo 3028 consulta a sessão por API e grava recibo parcial. O coletor HTTP das quatro grades foi exercitado com contratos e respostas sintéticos, incluindo releitura reversa, cancelamento, filtros e paginação. |
+| Identidade, multiplicidade, enriquecimento e cache | `ames/agent/canonical.py`, `store.py`, motor de rastreabilidade e enriquecimento | Suporte a revisões imutáveis e histórico pela interface existente. A projeção da 3028 e a persistência transacional foram testadas com multiplicidade, retificação, remoção e reaparecimento. A equivalência com dados nativos e os checkpoints/cache por componente aguardam as fontes completas. |
 | Regras de negócio e apresentação | `ames/data/`, `console-*`, controladores de período, módulos de reuso/processo/CORA | Reutilizados do mesmo SHA. Preservam a comparação de falha relativa à ocorrência atual. Validar a equivalência quando alimentados com a nova coleta. |
 | Publicação e histórico compartilhado | `ames/sync.mjs`, `firebase-sync.mjs`, `history-source.mjs` | A-MES local apenas durante o piloto. O histórico nativo recebe revisões do armazenamento API. |
 | Serviços locais, exportações, diagnóstico, backup e rede | `agent.py`, `agent_entry.py`, `engine_bridge.py`, módulos Windows e scripts de distribuição | O servidor estático e a origem API são independentes. Exportação dos dados API, recuperação, integridade em volume e backups precisam de implementação. Não há uso do guardian ou do banco Python. |
@@ -31,9 +32,9 @@ Os contratos individuais de 3074, 2114 e 3022 já confirmados estão na prova de
 - Build completo do SHA fixado e cliente nativo com nove telas montadas no Chromium.
 - Reabertura do IndexedDB, identidade separada por conta, revisões imutáveis, histórico nativo e recibo de resumo sintético.
 - Bloqueio da inicialização autenticada sem ambiente de teste.
-- Cinco testes unitários novos e 102 regressões focadas da base aprovados.
+- Dez testes unitários da migração e 106 regressões focadas no SHA da base atual aprovados. O ensaio de navegador usa IndexedDB do Chromium e carrega todas as nove visualizações.
 - A extensão corporativa, Firebase experimental autenticado, sessão real do A-MES, coexistência física, cache offline após reiniciar o posto e equivalência funcional ainda não foram homologados.
 
 ## Próximo trabalho
 
-A primeira homologação usa uma janela já conhecida das três linhas. Precisa de um recibo minimizado com método, campos, paginação e envelope das grades de classificação, agrupamento e detalhe na 3028. A evidência anterior do resumo permanece válida. Depois de qualificar as quatro grades, adaptar a projeção de ocorrências com a mesma semântica v15 e executar `compare.mjs` com registros das três fontes na mesma observação. A instalação API deve ser exercitada com o perfil dedicado e com o app do laboratório, sem executar o atualizador Python.
+A primeira homologação usa uma janela já conhecida das três linhas. O botão **Salvar configuração das grades 3028** na extensão gera um recibo privado dos quatro proxies com método, paginação e campos do leitor, sem emitir consulta. Esse recibo inicia a verificação dos contratos faltantes de classificação, agrupamento e detalhe. Para aprovar os contratos, é preciso conferir uma requisição/resposta autorizada em cada grade. A evidência anterior do resumo permanece válida. O servidor MES interno recusou conexão deste ambiente. Com as rotas verificadas, ligar o leitor HTTP ao conector autenticado e usar `compare.mjs` com as três fontes na mesma observação para confrontar a projeção de laboratório com a v15 operacional. A instalação API deve ser exercitada com o perfil dedicado e com o app do laboratório, sem executar o atualizador Python.

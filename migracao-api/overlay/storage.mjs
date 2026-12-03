@@ -1,21 +1,26 @@
 import {normalizeCanonical} from '../data/canonical.mjs';
 import {requireLine} from '../data/contract.mjs';
 import {factoryWallMinute} from '../data/history.mjs';
+import {projectProductionCapture} from './project-production.mjs';
 
 const result = request => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error);
 });
 
-export async function openStorage(uid, {database = indexedDB, randomId = () => crypto.randomUUID()} = {}) {
+export async function openStorage(uid, {database = indexedDB, randomId = () => crypto.randomUUID(), locks = navigator.locks} = {}) {
   if (typeof uid !== 'string' || !uid) throw Error('Sessão da Central API indisponível.');
-  const request = database.open('central-api-v1', 1);
-  request.onupgradeneeded = () => {
+  const request = database.open('central-api-v1', 2);
+  request.onupgradeneeded = ({oldVersion}) => {
     const db = request.result;
-    db.createObjectStore('identities');
-    db.createObjectStore('revisions', {keyPath:['uid','line_id','snapshot_id','snapshot_revision']})
-      .createIndex('line', ['uid','line_id']);
-    db.createObjectStore('evidence', {keyPath:['uid','id']});
+    if (oldVersion < 1) {
+      db.createObjectStore('identities');
+      db.createObjectStore('revisions', {keyPath:['uid','line_id','snapshot_id','snapshot_revision']})
+        .createIndex('line', ['uid','line_id']);
+      db.createObjectStore('evidence', {keyPath:['uid','id']});
+    }
+    if (oldVersion < 2) db.createObjectStore('production', {keyPath:'scope'})
+      .createIndex('snapshot', ['uid','snapshot_id'], {unique:true});
   };
   const db = await result(request);
   db.onversionchange = () => db.close();
@@ -26,7 +31,7 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
       tx.onabort = () => reject(tx.error || Error('Transação cancelada.'));
     });
     try {
-      const value = await work(tx.objectStore(store));
+      const value = await work(Array.isArray(store) ? tx : tx.objectStore(store));
       await done;
       return value;
     } catch (error) {
@@ -73,6 +78,36 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
       const rows = await transact('revisions','readonly', s => result(s.index('line').getAll([uid,line])));
       return rows.map(row => row.payload).sort((a,b) => Number(b.snapshot_id)-Number(a.snapshot_id) ||
         b.snapshot_revision-a.snapshot_revision);
+    },
+    async saveProduction(capture,period,{now=()=>new Date()}={}) {
+      const line=requireLine(period.line);
+      const scope=[uid,line,period.start,period.end,period.mode];
+      if (!locks) throw Error('Coordenação entre abas indisponível para gravar a 3028.');
+      return locks.request('central-api-production',async()=>{
+        const state=await transact('production','readonly',s=>result(s.get(scope)));
+        const snapshotId=state?.snapshot_id ?? await transact('revisions','readonly',async s=>{
+          const keys=await result(s.getAllKeys(IDBKeyRange.bound([uid],[uid,'\uffff'])));
+          return String(keys.reduce((max,entry)=>Math.max(max,Number(entry[2])),0)+1);
+        });
+        const collectedAt=now().toISOString();
+        const revision=(state?.snapshot_revision || 0)+1;
+        const projected=await projectProductionCapture(capture,{sourceId,snapshotId,revision,period,collectedAt,
+          ledger:state?.ledger || []});
+        const payload=projected.payload;
+        validate(payload);
+        return transact(['production','revisions'],'readwrite',async tx=>{
+          const revisions=tx.objectStore('revisions');
+          if(state?.content_hash===payload.content_hash){
+            const saved=await result(revisions.get([uid,line,snapshotId,state.snapshot_revision]));
+            if(!saved)throw Error('Revisão 3028 não encontrada para a janela.');
+            return {created:false,payload:saved.payload};
+          }
+          await result(revisions.add({uid,line_id:line,snapshot_id:snapshotId,snapshot_revision:revision,payload}));
+          await result(tx.objectStore('production').put({scope,uid,snapshot_id:snapshotId,
+            snapshot_revision:revision,content_hash:payload.content_hash,ledger:projected.ledger}));
+          return {created:true,payload};
+        });
+      });
     },
     async latestProof(line,start,end) {
       requireLine(line);

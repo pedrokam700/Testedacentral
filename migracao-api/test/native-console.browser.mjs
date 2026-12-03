@@ -65,6 +65,45 @@ try {
     const rows=await history.list('TAN10101');
     return (await history.open(rows[0])).summary.quantity;
   }),500);
+  const projected=await page.evaluate(async()=>{
+    const {createProductionCollector}=await import('./ames/api-migration/production-capture.mjs');
+    const {openStorage}=await import('./ames/api-migration/storage.mjs');
+    const grades=['summary','classification','grouped','detail'];
+    const schema=Object.fromEntries(grades.map(x=>[x,{approved:true,limit:1,lineField:'lineId'}]));
+    const period={line:'TAN10102',start:'2024-01-01T07:00',end:'2024-01-02T07:00',mode:'custom'};
+    const row={lineId:period.line,lotId:'TEST-PCBA',productModel:'TEST-MODEL',defectCode:'TEST-F01',
+      defectOper:'LAB-TEST',defectTime:'2024-01-01T12:00:00-03:00',timeZone:12,repairComment:'primeira evidência'};
+    const source={summary:[{lineId:period.line,qty:'10',totalDefectQty:1,fpy:'90%',checkFpy:'91%'}],
+      classification:[{lineId:period.line,qty:10}],grouped:[{defectCode:'TEST-F01',qty:2}],
+      detail:[row,{...row,repairComment:'outra evidência'}]};
+    const read=async(grade,request)=>({request,total:source[grade].length,
+      rows:structuredClone(source[grade].slice(request.start,request.start+request.limit))});
+    const collect=createProductionCollector(read,schema);
+    const database=await openStorage('synthetic-lab-user');
+    try {
+      const initial=await collect(period);
+      const [one,repeat]=await Promise.all([database.saveProduction(initial,period),database.saveProduction(initial,period)]);
+      source.detail[0]={...row,repairComment:'retificação'};
+      const amended=await database.saveProduction(await collect(period),period);
+      source.detail.shift();
+      const removed=await database.saveProduction(await collect(period),period);
+      source.detail.unshift({...row,repairComment:'retificação'});
+      const reappeared=await database.saveProduction(await collect(period),period);
+      const ids=payload=>payload.datasets.defects.map(item=>item.occurrence_id).sort();
+      const same=(a,b)=>JSON.stringify(ids(a))===JSON.stringify(ids(b));
+      const untouched=await database.list(period.line);
+      const history=await window.caseData.history.list(period.line);
+      const opened=await window.caseData.history.open(history.find(item=>item.snapshot_revision===1));
+      return {identityIndependent:one.payload.source_id.startsWith('api-'),sameContent:repeat.created===false,
+        survivingIdentity:same(one.payload,amended.payload),removed:removed.payload.datasets.defects.length,
+        reappeared:same(amended.payload,reappeared.payload),oldSame:same(one.payload,opened),
+        initialComments:opened.datasets.defects.map(x=>x.repair_comment).sort(),revisions:untouched.length,
+        counts:reappeared.payload.api_3028.counts};
+    } finally {database.close();}
+  });
+  assert.deepEqual(projected,{identityIndependent:true,sameContent:true,survivingIdentity:true,removed:1,
+    reappeared:true,oldSame:true,initialComments:['outra evidência','primeira evidência'],revisions:4,
+    counts:{summaryDefectiveUnits:1,nativeGroupedTotal:2,nativeOccurrences:2,uniquePcbas:1}});
   const expected=await page.evaluate(()=>window.caseData.views);
   assert.equal(expected.length,9);
   for (const id of expected) {
@@ -90,5 +129,5 @@ try {
     finally {db.close();}
   }),1);
   assert.ok(!external.some(origin=>origin.includes(':8765') || /googleapis|firebaseio|firebaseapp/.test(origin)),external.join(', '));
-  console.log('Chromium: proteção Firebase, nove telas, histórico canônico, recibo 3028 sintético, isolamento por conta e reabertura IndexedDB.');
+  console.log('Chromium: proteção Firebase, nove telas, histórico canônico, quatro grades 3028, retificação e reaparecimento sintéticos, isolamento por conta e reabertura IndexedDB.');
 } finally { await browser.close(); }
