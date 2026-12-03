@@ -55,18 +55,25 @@ export async function validatePackageExtension(packageDirectory,build){
       manifest?.build?.apiRevision!==build.apiRevision || manifest.build.extensionVersion!==build.extensionVersion ||
       connector.version!==build.extensionVersion || connector.name!==extensionName || !version.test(connector.version))
     throw Error('Identidade do pacote de atualização inválida.');
+  const paths=new Set();
+  for(const record of manifest.files){
+    if(typeof record?.name!=='string'||!record.name.split('/').every(part=>/^[\w. -]+$/u.test(part)&&!['.','..'].includes(part))||
+       paths.has(record.name.toLowerCase()) || !/^[a-f0-9]{64}$/.test(record.sha256||'') ||
+       !Number.isSafeInteger(record.bytes)||record.bytes<0)
+      throw Error('Manifesto contém uma entrada inválida.');
+    paths.add(record.name.toLowerCase());
+    const file=join(packageDirectory,...record.name.split('/'));
+    if(!same(file,await realpath(file)))throw Error('O arquivo do pacote não está na pasta declarada.');
+    const bytes=await readFile(file);
+    if(bytes.length!==record.bytes || sha(bytes)!==record.sha256)throw Error('A integridade dos arquivos do pacote não confere.');
+  }
   const entries=new Map(manifest.files.filter(file=>/^dist\/conector-api\/[\w.-]+$/.test(file.name))
     .map(file=>[basename(file.name),file]));
   const files=await readdir(directory,{withFileTypes:true});
   if(files.length!==entries.size || !['manifest.json','worker.mjs','mes-tab.js'].every(name=>entries.has(name)))
     throw Error('O pacote não contém todos os arquivos esperados da extensão.');
-  for(const file of files){
-    const expected=entries.get(file.name);
-    if(!file.isFile() || !expected)throw Error('Arquivo inesperado no conector do pacote.');
-    const bytes=await readFile(join(directory,file.name));
-    if(bytes.length!==expected.bytes || sha(bytes)!==expected.sha256)
-      throw Error('A integridade do conector do pacote não confere.');
-  }
+  for(const file of files)if(!file.isFile() || !entries.has(file.name))
+    throw Error('Arquivo inesperado no conector do pacote.');
   return {directory,manifest:connector,entries};
 }
 
