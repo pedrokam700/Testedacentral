@@ -86,3 +86,50 @@ A revisão do produto é `218c33f070ff4b99fe15b5eec9b7e4abf85bc162`, com conecto
 Passaram 22 testes da edição API, 69 regressões da base e 31 casos no emulador Firestore. O ensaio Chromium passou nas nove telas, na retomada, no backup, nos lotes 3074 e na exportação. O conector Manifest V3 instalou o contrato privado revisado em um perfil de laboratório com o catálogo já carregado. O contrato importado é um arquivo privado separado do ZIP público e de todos os commits. [Pacote Windows x64](https://github.com/pedrokam700/Testedacentral/actions/runs/47315363861/artifacts/15831295738) · [Testes Windows](https://github.com/pedrokam700/Testedacentral/actions/runs/47315363861)
 
 No posto, use o atualizador do ZIP e importe o contrato privado uma vez. Em seguida, faça a primeira coleta por **Atualizar esta linha**, numa janela encerrada. Use **Homologar Central API** se precisar identificar uma divergência. A próxima evidência física necessária é a coleta integral 3028 e a consulta 3012 pela nova edição. Também seguem em aberto a comparação completa com o Excel V0.16 e a execução autenticada com o navegador fechado.
+
+
+## MAPA DE RETOMADA DO POSTO — checkpoint de 04/12/2026, 07h58 (horário local)
+
+Este bloco é o ponto de entrada para uma nova conversa de acompanhamento técnico. Leia primeiro o checkpoint mais recente, depois a matriz de equivalência e o guia. Preserve os registros anteriores; acrescente novos checkpoints datados após cada avanço significativo, distinguindo evidência de relato, teste sintético e confirmação física. O acompanhamento pelo ChatGPT orienta o operador e audita o GitHub; o Codex implementa, testa e distribui os candidatos. Não presuma que um chat futuro terá acesso ao histórico da conversa anterior.
+
+### Mapa de referências
+
+- [PR #1 — Central API](https://github.com/pedrokam700/Testedacentral/pull/1), branch `api/migracao-integral`, desenvolvimento separado da Central Python.
+- [Matriz de equivalência](EQUIVALENCIA.md), [Guia do posto](HOMOLOGACAO.md), [Contratos](CONTRATOS.md), [README](README.md). Consultar também os handoffs históricos e a base qualificada da PR #98 da Central original, sem alterar essa instalação.
+- [Revisão do produto 218c33f](https://github.com/pedrokam700/Testedacentral/commit/218c33f070ff4b99fe15b5eec9b7e4abf85bc162), conector esperado 0.5.0.
+- [Artefato Windows 15831295738](https://github.com/pedrokam700/Testedacentral/actions/runs/47315363861/artifacts/15831295738) e [CI 47315363861](https://github.com/pedrokam700/Testedacentral/actions/runs/47315363861). SHA-256 do ZIP interno consta na seção anterior. O commit documental da PR e o commit de distribuição não são a revisão do produto.
+- Catálogo privado MES-MULTIOPPO na revisão fixada já descrita neste handoff. Continuar usando essa referência, inventário, código original e evidências revisadas. Arquivos privados de captura e contrato são distribuídos apenas por canal autorizado, fora do Git público.
+
+### Etapas e evidências acumuladas
+
+| Etapa | Estado |
+| --- | --- |
+| Projeto Firebase exclusivo de teste, regras e primeiro login | Confirmados anteriormente no posto; não refazer. |
+| Perfil Edge dedicado, catálogo e permissão MES | Configurados anteriormente. Na troca manual 0.3.0 para 0.4.0, o operador removeu a extensão, perdeu a configuração e precisou importar novamente o catálogo. Não repetir essa remoção. |
+| Resumo 3028 autenticado | Confirmado em versão anterior no posto; não equivale à coleta integral. |
+| Capturas 3028 e 3012 | Codex confirmou leitura dos dois arquivos de metadados, 24 requisições (23 HTTP 200, uma sem resposta válida) e configurações 3028 repetidas. Não pedir novamente as mesmas capturas. |
+| Acesso ao MES por Cloud | Tentativa falhou com HTTP 503 do proxy; não há login disponível nesse ambiente. Não insistir nem contornar a rede corporativa. |
+| Contratos 3028/3012 revisados | Codex entregou arquivo assinado privado, testado em laboratório; importação física ainda não confirmada. |
+| Pacote 0.5.0 | ChatGPT conferiu PR, commit de produto, disponibilidade do artefato e três jobs Windows aprovados. Os 22 testes API, 69 regressões da base, 31 Firestore e Chromium são resultados relatados pelo Codex e documentados na entrega; não foram reexecutados pelo ChatGPT. Bytes do ZIP e assinatura privada não verificados independentemente pelo ChatGPT. |
+| Atualizador 0.5.0 no posto | Print do terminal confirma revisão em execução anterior 2c2ebb4, nova 218c33f, confirmação ATUALIZAR, mensagem de pasta e ID do Edge preservados, início do serviço 218c33f na porta 8876. Mensagens CLIXML de progresso do PowerShell poluem a saída, mas não impediram o início. |
+| Monitoramento da nova Central | Print seguinte confirma interface aberta, armazenamento API local verde, nove opções de navegação, nenhuma coleta exibida na linha selecionada. Dados atuais da equipe não confirmados. Ainda há texto herdado sobre SQLite no rodapé; é inconsistência de UI, não evidência de uso de SQLite. |
+| Versão carregada do conector, catálogo preservado e contrato ativo | **Próxima verificação.** A mensagem do atualizador sobre pasta/ID não prova sozinha que a extensão 0.5.0 já foi carregada nem que o catálogo segue ativo. |
+| Coleta integral 3028, 3012 e equivalência física de SN/reuso/AT | Pendentes de teste da edição API no posto. |
+
+### Próxima ação exata (não voltar à instalação inicial)
+
+1. Manter o serviço local aberto e o mesmo perfil Edge. Abrir `edge://extensions`, conferir conector 0.5.0. Se necessário, clicar em **Recarregar** na extensão instalada; nunca remover por rotina. Atualizar as abas MES e Central com F5.
+2. Abrir o painel do conector na aba MES e conferir o estado do catálogo e a autorização. Não reimportar se preservados. Solicitar print dessa etapa, não novas capturas HTTP.
+3. Importar uma única vez o arquivo privado `contratos-ames-assinados.json` entregue na conversa Codex. Conferir a impressão digital da chave revisora por canal independente autorizado, conforme CONTRATOS.md; não publicar a chave privada ou o arquivo de contrato. Confirmar a importação no painel.
+4. Em Monitoramento, selecionar uma linha e uma janela encerrada previamente conhecida (dia produtivo 07h–07h). Usar **Atualizar esta linha**, não repetir diagnóstico manual. Comparar as quatro grades com MES nativo da mesma linha/janela; contadores de produção, defeitos, unidades, placas e ocorrências são distintos e podem divergir legitimamente. Valores do MES podem sofrer retificações.
+5. Em caso de divergência, usar **Homologar Central API**, com SN autorizado conhecido se necessário. Compartilhar o diagnóstico sanitizado somente pelo canal privado. Não repetir capturas já disponíveis. Investigar e corrigir com evidências.
+6. Após primeira coleta integral confirmada, testar as demais linhas, múltiplos produtos, 3012 por SN/período e investigação 3074/3022/2114, rastreabilidade, reuso da falha atual, comentários AT e exportações. Completar a matriz de equivalência com evidência física. A ausência de total em classificação/agrupamento exige prova de completude; não aceitar página repetida nem forçar igualdade entre indicadores.
+
+### Restrições e continuidade
+
+- Central Python e edição API devem coexistir; migração integral, não reescrita do zero. Preservar as nove telas, regras, histórico e demais funções da Central original.
+- Não alterar main, não fazer merge, não alterar Firebase operacional, não habilitar publicação A-MES, não ativar coleta em segundo plano sem decisão expressa. MES somente leitura autorizada.
+- Excel V0.16, equivalência física de montagens/reuso/AT, execução autenticada com Edge fechado, coexistência de sessões e reconciliação offline ampla permanecem pendentes. Não confundir implementação ou laboratório com homologação.
+- Operador prefere instruções curtas por etapa, com print apenas quando necessário. Não repetir configurações ou diagnósticos, automatizar verificações sempre que possível. Se houver nova entrega, auditar PR, revisão, pacote e testes antes de orientar instalação.
+- Ao concluir cada etapa relevante, atualizar este HANDOFF com data, resultado, fonte da evidência, pendência e próximo passo. Antes de nova alteração, ler HEAD atual para evitar sobrescrever documentação do Codex. Em caso de mudança de conversa, iniciar lendo este arquivo e o checkpoint mais recente.
+- Este repositório é público. Registrar somente estado técnico sanitizado; não inserir prints do posto, endereços internos do MES, valores industriais, SNs, e-mails, UIDs, credenciais, configurações particulares, catálogos ou contratos privados. Guardar evidências sensíveis em canal corporativo autorizado.
