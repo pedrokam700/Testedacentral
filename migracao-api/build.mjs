@@ -143,6 +143,8 @@ try {
       }`);
   await replace('ames/agent-client.mjs', /scope:\{trace_mode:value\.trace_mode,include_3012:type==='deep'\?body\.include_3012:undefined,/,
     "progress:job.progress,scope:{...job.scope,trace_mode:value.trace_mode,include_3012:type==='deep'?body.include_3012:undefined,");
+  await replace('ames/agent-client.mjs', /error:raw\.error,collection_receipt,/,
+    "error:raw.error||(raw.kind==='analysis'&&raw.status==='error'?LINE_IDS.map(line=>raw.result?.line_errors?.[line]).filter(value=>typeof value==='string').map(value=>value.slice(0,450)).join(' · '):''),collection_receipt,");
   await replace('ames/agent-client.mjs', /await refresh\(\);\n    \},options\),\n    refresh:/,
     `await refresh();
       const collections=(await request('/jobs')).jobs.filter(job=>job.kind==='analysis');

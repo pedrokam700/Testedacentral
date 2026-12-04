@@ -78,6 +78,7 @@ try{
       finally{db.close();}
       integration.start(user);
     };
+    fixture.reconnect=()=>{integration.stop();integration.start(user);};
     view=createConsoleView(document.querySelector('#monitor'),store,{agentClient:integration.client,history});
     view.render();
     integration.start(user);
@@ -153,6 +154,16 @@ try{
   await page.waitForFunction(()=>fixture.store.agent().job?.id==='resume-monitor'&&fixture.store.agent().job.status==='done');
   assert.match(await feedback.textContent(),/Coleta 3028 concluída/);
   assert.deepEqual((await page.evaluate(()=>fixture.readSaved('TAN10103'))).map(row=>row.period.mode).sort(),['custom','today']);
+  await page.evaluate(async()=>{
+    // Older jobs stored the reason only in the per-line receipt.
+    const {openStorage}=await import('/ames/api-migration/storage.mjs');
+    const db=await openStorage('monitor-regression');
+    try{await db.localUpdate('job','resume-monitor',job=>({...job,status:'error',stage:'partial',message:'Há linhas pendentes.',
+      error:undefined,result:{line_errors:{TAN10103:'Aba A-MES indisponível na revisão anterior.'}}}));}
+    finally{db.close();}
+    await fixture.reconnect();
+  });
+  await waitText('Aba A-MES indisponível na revisão anterior.');
   console.log('Monitoramento: Hoje, Último dia produtivo, Período, fila, retomada, progresso e falhas verificados.');
 }finally{
   await browser?.close();
