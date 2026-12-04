@@ -48,7 +48,13 @@ try {
   }
   await writeFile(join(stage,'MANIFEST.json'),JSON.stringify({build,runtime:'Node.js v24.23.0 win-x64',files:manifest},null,2));
   await rm(archive,{force:true});
-  execFileSync('zip',['-q','-r','-X',archive,'.'],{cwd:stage});
-  execFileSync('unzip',['-tq',archive],{stdio:'inherit'});
+  if(process.platform==='win32'){
+    const entries=(await readdir(stage)).sort();
+    execFileSync('tar.exe',['-a','-cf',archive,...entries],{cwd:stage});
+    execFileSync('tar.exe',['-tf',archive],{stdio:'ignore'});
+  }else{
+    execFileSync('zip',['-q','-r','-X',archive,'.'],{cwd:stage});
+    execFileSync('unzip',['-tq',archive],{stdio:'inherit'});
+  }
   console.log(JSON.stringify({archive,sha256:sha(await readFile(archive)),files:names.length+1}));
 } finally {await rm(stage,{recursive:true,force:true});}
