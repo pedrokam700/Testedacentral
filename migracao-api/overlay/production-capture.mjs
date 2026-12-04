@@ -1,4 +1,4 @@
-import {qualifyProductionEvidence} from './production-proof.mjs';
+import {qualifyProductionEvidence,population} from './production-proof.mjs';
 
 const grades=['summary','classification','grouped','detail'];
 const positiveInteger=n=>Number.isSafeInteger(n) && n>0;
@@ -42,7 +42,7 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
         const value=await read(grade,params,{signal});
         signal?.throwIfAborted();
         if (!value || Object.entries(params).some(([key,v])=>value.request?.[key]!==v) ||
-            !(schema[grade].pagination==='single'?value.total===null:Number.isSafeInteger(value.total)&&value.total>=0) ||
+            !(['single','probe'].includes(schema[grade].pagination)?value.total===null:Number.isSafeInteger(value.total)&&value.total>=0) ||
             !Array.isArray(value.rows))
           throw Error(grade+' · resposta sem prova da requisição.');
         return value;
@@ -50,14 +50,25 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
       for (const grade of grades) {
         const {limit,lineField,pagination}=schema[grade];
         const first=[await request(grade,1)];
-        const count=pagination==='single'?1:Math.max(1,Math.ceil(first[0].total/limit));
-        if (count>maxPages) throw Error(grade+' · a janela ultrapassa o limite de páginas.');
-        for(let page=2;page<=count;page++) {
+        const probe=pagination==='probe';
+        const seen=probe?new Set([population(first[0].rows)]):null;
+        const count=pagination==='single'?1:probe?maxPages:Math.max(1,Math.ceil(first[0].total/limit));
+        if(count>maxPages)throw Error(grade+' · a janela ultrapassa o limite de páginas.');
+        for(let page=2;page<=count;page++){
+          if(probe && !first.at(-1).rows.length)break;
           const result=await request(grade,page);
-          if(result.total!==first[0].total) throw Error(grade+' · total mudou na paginação.');
+          if(result.total!==first[0].total)throw Error(grade+' · total mudou na paginação.');
+          if(probe){
+            const signature=population(result.rows);
+            if(seen.has(signature))throw Error(grade+' · a fonte repetiu uma página sem total.');
+            if(first.at(-1).rows.length<limit && result.rows.length)
+              throw Error(grade+' · paginação contraditória após uma página curta.');
+            seen.add(signature);
+          }
           first.push(result);
         }
-        scans[grade]={first,limit,lineField,pagination,recheck:new Array(count)};
+        if(probe && first.at(-1).rows.length)throw Error(grade+' · sem página final vazia para comprovar completude.');
+        scans[grade]={first,limit,lineField,pagination,recheck:new Array(first.length)};
       }
       for(const grade of grades.slice().reverse()) {
         const pages=scans[grade].recheck;

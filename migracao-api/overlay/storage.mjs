@@ -274,13 +274,18 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
           source_coverage[view]={status:'observed_partial',stored_rows: datasets[dataset].length,
             scope:'api_snapshot_line',transport_complete:true,source_complete:false,population_complete:false};
         }
-        const fingerprint=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(
-          JSON.stringify([base.content_hash,datasets,trace.warnings]))));
-        const content_hash=Array.from(fingerprint,b=>b.toString(16).padStart(2,'0')).join('');
+        const mounts=new Map((base.insights?.drilldowns?.pcba_analysis||[]).map(row=>[row.pcba_sn,row]));
+        for(const row of trace.board_mountings||[])mounts.set(row.pcba_sn,row);
+        const pcba_analysis=[...mounts.values()].map(row=>({...row,line,source_id:sourceId,snapshot_id:id,snapshot_revision}));
+        const insights=pcba_analysis.length ? {...base.insights,schema:'ames-insights-v1',ready:true,line,snapshot_id:id,
+          drilldowns:{...base.insights?.drilldowns,pcba_analysis}} : base.insights;
         const contexts=trace.sources.includes('process')?
           processContexts(datasets.defects,datasets.process_timeline,line):base.process_contexts||[];
         const process_contexts=contexts.map(row=>({...row,source_id:sourceId,snapshot_id:id,snapshot_revision}));
-        const payload={...base,snapshot_revision,content_hash,datasets,coverage,source_coverage,process_contexts,
+        const fingerprint=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(
+          JSON.stringify([base.content_hash,datasets,trace.warnings,process_contexts,insights]))));
+        const content_hash=Array.from(fingerprint,b=>b.toString(16).padStart(2,'0')).join('');
+        const payload={...base,snapshot_revision,content_hash,datasets,coverage,source_coverage,process_contexts,insights,
           capabilities:{process_timeline:datasets.process_timeline.length>0},
           api_trace:{warnings:trace.warnings,job_id:trace.jobId,base_hash:base.content_hash,stages:trace.stages}};
         validate(payload);

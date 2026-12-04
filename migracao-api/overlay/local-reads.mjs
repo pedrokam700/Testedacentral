@@ -1,3 +1,5 @@
+import {normalizeCanonical} from '../data/canonical.mjs';
+import {buildReuseCohorts} from '../data/reuse-cohorts.mjs';
 import {LINE_IDS} from '../data/contract.mjs';
 import {DATASETS} from '../data/canonical.mjs';
 import {SOURCE_STATE} from '../data/source-provenance.mjs';
@@ -144,6 +146,38 @@ function addSpecializedSheets(xlsx,workbook,selected,repairs){
     ['Repair User','repair_user'],['Nome informado','repair_user_name'],['Comentário 3012','repair_comment'],
     ['A6900 na janela 3022','a6900_name'],['Operador A6900 ID','a6900_id']
   ],repairs);
+  const indicatorRows=[],indicatorDetails=[],analysis=[];
+  const labels={known_mountings:'Montagens conhecidas',known_reused_mountings:'Duas ou mais montagens conhecidas',
+    unknown_use:'Uso indeterminado',prior_failure:'Falha anterior observada',
+    same_failure:'Mesma falha',same_family:'Mesma família',reused:'Reuso comprovado'};
+  for(const payload of selected){
+    const snapshot=normalizeCanonical(payload);
+    const model=buildReuseCohorts(snapshot,{}, {normalizeMaterialTypes:true});
+    const scope={line:payload.line_id,snapshot:payload.snapshot_id,revision:payload.snapshot_revision};
+    const boards=new Map(model.pcbas.rows.map(row=>[row.sn,row]));
+    for(const occurrence of snapshot.occurrences){
+      const board=boards.get(occurrence.pcba_sn);
+      analysis.push({...scope,pcba:occurrence.pcba_sn,product:occurrence.product_key,code:occurrence.defect_code,
+        at:occurrence.defect_time,occurrence:occurrence.occurrence_id,known:board?.known_mounting_cycles,
+        use:board?.use_lower_bound?null:board?.use_index,
+        lower:board?.use_lower_bound?board.use_index:null});
+    }
+    for(const [type,cohort] of [['PCBA',model.pcbas],['Material',model.components]]){
+      for(const [key,label] of Object.entries(labels)){
+        const items=cohort.metrics[key];
+        indicatorRows.push({...scope,label,type,observed:items.length,population:cohort.population_coverage});
+        for(const row of items)indicatorDetails.push({...scope,type,label,sn:row.sn,item:row.item_type,
+          known:row.known_mounting_cycles,part:row.part_numbers.join(', '),basis:row.use_basis||null});
+      }
+    }
+  }
+  const sourceCols=[['Linha','line'],['Snapshot','snapshot'],['Revisão','revision']];
+  sheet('INDICADORES',[...sourceCols,['Grupo','type'],['Indicador','label'],['Registros observados','observed'],
+    ['Cobertura da população','population']],indicatorRows);
+  sheet('ANALISE',[...sourceCols,['PCBA','pcba'],['Modelo','product'],['Defect Code','code'],['Defect Time','at'],
+    ['Ocorrência','occurrence'],['Montagens conhecidas','known'],['Uso confirmado','use'],['Limite inferior','lower']],analysis);
+  sheet('DETALHES_INDICADORES',[...sourceCols,['Grupo','type'],['Indicador','label'],['SN','sn'],['Item','item'],
+    ['Montagens conhecidas','known'],['Part Number','part'],['Base de evidência','basis']],indicatorDetails);
   const provenance=selected.flatMap(p=>['3028','3074','2114','3022','3012'].map(source=>{
     const proof=p.source_coverage?.[source];
     return {line:p.line_id,snapshot:p.snapshot_id,revision:p.snapshot_revision,source,start:p.summary.period.start_at,

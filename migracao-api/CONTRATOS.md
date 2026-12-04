@@ -38,3 +38,9 @@ A equipe lê os metadados privados de todas as páginas e ignora status 0 como p
 Para aprovar `periodOnly: true` na 3012, confirme a consulta compacta JSON sem o filtro de SN e o campo de horário do defeito. A Central divide até 31 dias em blocos de, no máximo, sete dias. Fora do modo por SN, cada registro precisa trazer SN e relógio de defeito que comprovem a janela. O SN exato permite manter registros legítimos sem esse relógio como candidatos. O conector repete uma vez uma resposta de transporte ausente ou temporariamente indisponível. Uma segunda falha deixa a janela pendente para retomada.
 
 Em 3028, o resumo e o detalhamento precisam de totais e releitura. Classificação e agrupamento podem usar uma única resposta apenas se o revisor tiver comprovação independente de que a leitura cobre a população inteira. Rever a presença dos filtros de linha e da janela nas requisições e a evidência de que os agregados correspondem à mesma consulta. A verificação local acusa a falta de contrato e continua pelas fontes já autorizadas.
+
+## Contrato privado revisado
+
+A revisão privada pode ser instalada no perfil existente em uma importação. O conector confere a assinatura e as impressões digitais do catálogo e dos protocolos revisados. Isso permite reutilizar os recibos da equipe sem reabrir as grades no posto para gerar novas cópias. Os parâmetros e caminhos internos ficam no arquivo privado separado.
+
+A configuração revisada da 3028 usa prova por página vazia em classificação e agrupamento. O leitor exige páginas coerentes e confirma a sequência novamente em ordem inversa. Quando o servidor repetir a primeira página ou o contrato não puder demonstrar o fim, a coleta completa é recusada. A equipe só deve habilitar leitura de resposta única se comprovar que aquele modo entrega integralmente as grades nativas.

@@ -1,4 +1,5 @@
 import {factoryWallMinute} from '../data/history.mjs';
+import {boardMountings,isOwnBoardRow,mountingUsage} from './mounting-3074.mjs';
 
 const txt=value=>typeof value==='string' || typeof value==='number' ? String(value).trim() : '';
 const stamp=value=>{
@@ -72,9 +73,10 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
       }
     };
     const materialRows=await call('materials',{sn});
+    const ownBoard=materialRows?.some(row=>isOwnBoardRow(row,sn));
     const exact=materialRows?.filter(row=>txt(row.sn)===sn && txt(row.matId))||[];
-    const boardLinks=materialRows?.filter(row=>txt(row.autCmf2)===sn && txt(row.sn) && txt(row.matId))||[];
-    const isComponent=lookup_mode==='component'||(exact.length>0 && boardLinks.length===0);
+    const boardLinks=materialRows?.filter(row=>txt(row.autCmf2)===sn && txt(row.sn)!==sn && txt(row.sn) && txt(row.matId))||[];
+    const isComponent=lookup_mode==='component'||(!ownBoard && exact.length>0 && boardLinks.length===0);
     const process=isComponent?null:await call('process',{sn});
     const shifts=await call('shifts',{});
     const keys=[...new Set((shifts||[]).map(r=>txt(r.key1)).filter(Boolean))];
@@ -93,9 +95,10 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
     const result={sn,lookup_mode,detected_type:null,warnings,summary:{local_only:true}};
     if(!isComponent){
       const observed=await debug(sn);
-      if(process?.length || boardLinks.length || observed.rows.length)result.detected_type='PCBA';
+      if(ownBoard || process?.length || boardLinks.length || observed.rows.length)result.detected_type='PCBA';
       const passages=process===null ? null : projectPassages(process,sn);
       if(passages)result.trace_3022={status:'complete',process_passages:passages};
+      const mounting=boardMountings(materialRows||[],sn);
       const materialHistory=[];
       const observedPrevious=new Map();
       const exactItems=[...new Map(boardLinks.map(row=>[JSON.stringify([txt(row.sn),txt(row.matId)]),row])).values()];
@@ -104,9 +107,14 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
         const links=await call('materials',{sn:txt(item.sn)});
         if(!links)continue;
         const records=cyclesOf(exactLinks(links,{sn:txt(item.sn),code:txt(item.matId)}));
-        const active=records.filter(row=>row.pcba_sn===sn&&row.iss_status_now==='Y'&&row.bind_time_utc);
-        if(active.length!==1)continue;
-        const bound=factoryWallMinute(active[0].bind_time_utc);
+        const local=mounting.current.components.find(row=>row.item_sn===txt(item.sn)&&row.part_number===txt(item.matId))||
+          mounting.last_recorded.components.find(row=>row.item_sn===txt(item.sn)&&row.part_number===txt(item.matId));
+        const linksToBoard=records.filter(row=>row.pcba_sn===sn&&row.bind_time_utc &&
+          (local ? row.iss_status_now===local.iss_status_now &&
+            factoryWallMinute(row.bind_time_utc)===local.bind_time_utc &&
+            factoryWallMinute(row.unbind_time_utc)===local.unbind_time_utc : row.iss_status_now==='Y'));
+        if(linksToBoard.length!==1)continue;
+        const bound=factoryWallMinute(linksToBoard[0].bind_time_utc);
         const previous=[...new Set(records.filter(row=>row.pcba_sn!==sn&&row.iss_status_now==='N'&&
           row.bind_time_utc&&row.unbind_time_utc&&factoryWallMinute(row.unbind_time_utc)<=bound).map(row=>row.pcba_sn))];
         if(!previous.length)continue;
@@ -119,8 +127,27 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
       }
       if(materialHistory.some(item=>item.previous_pcbas.some(prior=>!observedPrevious.has(prior))))
         warnings.push('2114 · parte dos vínculos anteriores excede o limite da consulta SN.');
-      if(boardLinks.length)result.trace_3074={status:'partial',query:{rows:boardLinks.map(cycle)},
-        reused_components:materialHistory};
+      if(materialRows){
+        const usage=view=>mountingUsage(view,materialHistory).map(row=>({...row,
+          previous_pcba_failures_2114:row.other_pcbas.map(board=>({
+            pcba_sn:board,status:observedPrevious.get(board)?.complete?'COMPLETE':'PARTIAL',
+            failures:observedPrevious.get(board)?.rows||[]
+          }))
+        }));
+        for(const view of [mounting.current,mounting.last_recorded]){
+          view.component_usage=usage(view);
+          view.incomplete_count=view.component_usage.filter(row=>row.is_reused===null).length;
+          view.reused_count=view.incomplete_count||!view.component_usage.length?null:view.component_usage.length;
+        }
+        const current=mounting.current.current_mounting_proven;
+        result.trace_3074={status:'partial',query:{rows:materialRows.filter(row=>isOwnBoardRow(row,sn)||boardLinks.includes(row))
+          .map(row=>({...cycle(row),'Iss Status':txt(row.bindStatus),batch_id:txt(row.snBatchId),
+            self_record:isOwnBoardRow(row,sn)})),
+          no_data:materialRows.length===0},mounting_views:mounting,
+          material_selection:{status:current?'current_mounting_unanchored':'unverified'},
+          component_usage:current?mounting.current.component_usage:[],
+          reused_components:current || !mounting.last_recorded.components.length ? materialHistory : []};
+      }
       result.trace_2114={status:observed.complete?'complete':'partial',sequence_only:true,
         rows:[...observed.rows,...[...observedPrevious.values()].flatMap(entry=>entry.rows)]};
       // An ordered 2114 record does not prove the failure of the current physical mounting.

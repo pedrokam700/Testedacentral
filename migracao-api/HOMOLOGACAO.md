@@ -4,7 +4,7 @@
 
 1. Extraia o ZIP da Central em uma nova pasta. Se houver coleta ativa, aguarde o término. Execute `03_ATUALIZAR_CENTRAL_API.cmd` e confirme `ATUALIZAR` quando solicitado.
 2. No Monitoramento, confira a revisão e a versão do conector carregado. Se a Central solicitar, abra `edge://extensions` no perfil da Central API, use **Recarregar** na extensão instalada e atualize as abas da Central e do A-MES.
-3. Na linha e no período escolhidos, use **Homologar Central API**. Um SN conhecido da janela permite verificar também 3012, 3074, 3022 e 2114. Envie o diagnóstico único somente quando precisar registrar as pendências da execução.
+3. No conector, importe o **contrato assinado** recebido separadamente. Na primeira importação, confira a impressão digital com a equipe. Na Central, escolha a linha e o período e use **Atualizar esta linha**. Para verificar as fontes em conjunto, use **Homologar Central API**. Um SN conhecido da janela permite verificar também 3012, 3074, 3022 e 2114. Envie o diagnóstico único somente quando precisar registrar as pendências da execução.
 
 O atualizador lê os registros da extensão no perfil dedicado, confere os arquivos do pacote e atualiza o diretório que o Edge registrou. O estado do catálogo, das permissões e dos contratos continua no perfil. O painel confirma a versão informada pela extensão após o Edge carregá-la.
 
@@ -28,7 +28,7 @@ Para autorizar outra pessoa, crie a conta dela em **Authentication → Usuários
 
 ## Comparação física pendente
 
-- A equipe de integração revisa as capturas já existentes e entrega o contrato assinado. Importe o JSON na extensão. Confirme a impressão digital por um canal independente na primeira importação. [Contratos do MES](CONTRATOS.md)
+- A revisão privada usa as capturas já entregues. Importe o JSON assinado na extensão. Confirme a impressão digital por um canal independente na primeira importação. [Contratos do MES](CONTRATOS.md)
 - Após instalar o contrato, use **Atualizar esta linha** uma vez na janela aprovada. Compare com as quatro grades nativas da mesma linha e período. Confirme quantidade, produtos, ocorrências e paginação separadamente. Confira as três linhas e inclua uma janela com mais de um produto. Um diagnóstico pendente identifica exatamente a fonte a conferir.
 - Para testar a execução desassistida quando for desejado, habilite Monitoramento na Central e a agenda no assistente. Feche as janelas da edição API e aguarde o próximo disparo. Confira que o Edge reabriu, a sessão estava autenticada, o job foi concluído e a revisão foi gravada. A agenda fica desativada até essa escolha.
 

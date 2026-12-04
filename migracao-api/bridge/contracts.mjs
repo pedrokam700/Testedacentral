@@ -2,6 +2,11 @@ import {gridNames} from './allowed.mjs';
 
 export const catalogDigest='35763a99cc2a30dade5a4745230a56e833c2a03efb8af3466747230ace56f1ca';
 const format='central-api-contracts-v1';
+const reviewedHttp='native-http-v1';
+// Digests bind only reviewed wire metadata. The routes and local catalogue
+// remain private and the site retains its independently approved signing key.
+const reviewedProduction='78ef3e3c09b98c64be363d37b4dc972ef347da20b4f044f75d5f265329fe22ac';
+const reviewedRepairs='127fc1e9b25a740524eb463e8634d27c3a06bbe6bb6dabb60f5429abdf6f8299';
 const field=value=>typeof value==='string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(value) &&
   !['constructor','prototype','__proto__'].includes(value);
 const path=value=>typeof value==='string' && /^\/asymes\/service\/[A-Za-z0-9_]+\.json$/.test(value);
@@ -23,34 +28,35 @@ const filters=['lineId','dateFrom','dateTo','startTimeZone','endTimeZone','procs
 const validProtocol=route=>['GET','POST'].includes(route.method) &&
   (route.method==='GET' ? route.encoding==='query' : ['json','form'].includes(route.encoding)) &&
   ['root',...pageFields].every(key=>field(route[key])) &&
-  (route.pagination==='single' ? route.total===null : field(route.total)) &&
+  (['single','probe'].includes(route.pagination) ? route.total===null : field(route.total)) &&
   route.root!==route.total && new Set(pageFields.map(key=>route[key])).size===3;
 const validLimit=value=>Number.isSafeInteger(value)&&value>=1&&value<=250;
 
 function sameProxy(native,entry){
   return native && ['method','root',...pageFields].every(key=>native[key]===entry[key]) &&
-    (entry.pagination==='single'||native.total===entry.total) &&
+    (['single','probe'].includes(entry.pagination)||native.total===entry.total) &&
     native.pageSize===entry.limit &&
     (typeof native.paramsAsJson!=='boolean'||native.paramsAsJson===(entry.encoding==='json'));
 }
-export function validateContracts(data,{profile,receipt,repairReceipt}={}){
-  if(!only(data,['format','catalogDigest','revision','production','repairs']) ||
+export function validateContracts(data,{profile,receipt,repairReceipt,approvedHttp=false}={}){
+  if(!only(data,['format','catalogDigest','revision','production','repairs','review']) ||
     data.format!==format || data.catalogDigest!==catalogDigest ||
+    data.review!==undefined && data.review!==reviewedHttp ||
     !Number.isSafeInteger(data.revision) || data.revision<1 || (!data.production&&!data.repairs))
     throw Error('Versão ou catálogo do pacote de contratos incompatível.');
   const output={revision:data.revision};
   if(data.production){
-    if(!only(data.production,gridNames) || profile && receipt?.schema!=='central-api-3028-grid-config-v1')
+    if(!only(data.production,gridNames) || profile && !approvedHttp && receipt?.schema!=='central-api-3028-grid-config-v1')
       throw Error('Abra a consulta nativa 3028 para vincular o pacote às quatro grades.');
     const routes={},schema={};
     for(const grade of gridNames){
       const entry=data.production[grade];
       if(!only(entry,[...common,'path','limit','lineField','pagination']) || !path(entry.path) || !validProtocol(entry) ||
-          ![undefined,'counted',...(['classification','grouped'].includes(grade)?['single']:[])].includes(entry.pagination) ||
+          ![undefined,'counted',...(['classification','grouped'].includes(grade)?['single','probe']:[])].includes(entry.pagination) ||
           !validLimit(entry.limit) || !['lineId','lineIdNew',null].includes(entry.lineField) ||
           pageFields.some(key=>filters.includes(entry[key])))
         throw Error('Contrato incompatível com o leitor 3028 · '+grade+'.');
-      if(profile){
+      if(profile&&!approvedHttp){
         const native=receipt.grids?.[grade];
         const pinned={summary:profile.paths.production,classification:profile.paths.classification};
         if(!sameProxy(native,entry) || native.path!==entry.path ||
@@ -77,7 +83,7 @@ export function validateContracts(data,{profile,receipt,repairReceipt}={}){
         Object.values(entry.fields).some(name=>['procstep','unDisassemble'].includes(name))||
         pageFields.some(key=>['procstep','unDisassemble'].includes(entry[key]))))
       throw Error('Contrato 3012 inválido ou fora do catálogo autorizado.');
-    if(profile){
+    if(profile&&!approvedHttp){
       const native=repairReceipt?.grids?.repairs;
       if(repairReceipt?.schema!=='central-api-3012-grid-config-v1' || !sameProxy(native,entry) ||
          native.path!=='/asymes'+profile.paths.repairs)
@@ -86,6 +92,29 @@ export function validateContracts(data,{profile,receipt,repairReceipt}={}){
     output.repairs={...entry,approved:true};
   }
   return output;
+}
+
+async function checkReviewedHttp(data,profile){
+  const fields=[...common,'limit'];
+  const wire=entry=>fields.map(key=>entry[key]);
+  const digest=async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',
+    new TextEncoder().encode(JSON.stringify(value))))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+  if(data.production){
+    const pins={summary:profile.paths.production,classification:profile.paths.classification};
+    const wireRoutes=gridNames.map(grade=>{
+      const entry=data.production[grade];
+      if(Object.hasOwn(pins,grade) && entry.path!=='/asymes'+pins[grade])
+        throw Error('A grade revisada não corresponde ao catálogo local.');
+      return [entry.path,...wire(entry),entry.lineField,entry.pagination];
+    });
+    if(await digest(wireRoutes)!==reviewedProduction)throw Error('Contrato HTTP da 3028 diverge da revisão auditada.');
+  }
+  if(data.repairs){
+    const entry=data.repairs;
+    const shape=['/asymes'+profile.paths.repairs,...wire(entry),entry.wire,entry.periodOnly,
+      Object.entries(entry.fields).sort(([left],[right])=>left.localeCompare(right))];
+    if(await digest(shape)!==reviewedRepairs)throw Error('Contrato HTTP da 3012 diverge da revisão auditada.');
+  }
 }
 
 export async function verifyContracts(bundle,{trusted,profile,receipt,repairReceipt}){
@@ -101,5 +130,10 @@ export async function verifyContracts(bundle,{trusted,profile,receipt,repairRece
     throw Error('O pacote de contratos foi alterado ou a assinatura é inválida.');
   if(!profile || profile.catalogDigest!==catalogDigest)throw Error('Importe o catálogo privado antes dos contratos.');
   const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  if(data.review===reviewedHttp){
+    validateContracts(data);
+    await checkReviewedHttp(data,profile);
+    return validateContracts(data,{profile,approvedHttp:true});
+  }
   return validateContracts(data,{profile,receipt,repairReceipt});
 }

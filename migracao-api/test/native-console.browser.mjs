@@ -148,6 +148,29 @@ try {
   assert.equal(processCheck.claimedGeneration,null);
   assert.equal(processCheck.unbounded,null);
   assert.equal(processCheck.unclassified,null);
+  const mountingCheck=await page.evaluate(async()=>{
+    const {boardMountings}=await import('./ames/api-migration/mounting-3074.mjs');
+    const sn='TEST-OWN-BOARD';
+    const old={sn,snName:'PCBA',snBatchId:'LAB-OLD',createTime:'20261201080000',bindStatus:'N'};
+    const newer={...old,snBatchId:'LAB-NEW',createTime:'20261202080000'};
+    const active={...newer,bindStatus:'Y'};
+    const component={sn:'TEST-NEW-LCD',snName:'Screen',matId:'MODEL-TEST',autCmf2:sn,snBatchId:'LAB-NEW',
+      createTime:'20261202080100',updateTime:'20261202120100',bindStatus:'N'};
+    const unrelated={...component,sn:'TEST-ANOTHER',autCmf2:'ANOTHER-BOARD'};
+    const history=boardMountings([old,newer,newer,component,unrelated],sn);
+    const current=boardMountings([old,active,{...component,bindStatus:'Y'}],sn);
+    const ambiguous=boardMountings([old,newer,{...newer,snBatchId:'LAB-OTHER'},component],sn);
+    const noBoard=boardMountings([component],sn);
+    const conflict=boardMountings([old,active,{...component,bindStatus:'Y'},
+      {...component,bindStatus:'Y',matId:'OTHER-CODE'}],sn);
+    return {observed:history.cycles.length,last:history.last_recorded.components[0].item_sn,
+      latestKnown:history.last_recorded.failure_mounting_proven,
+      active:current.current.current_mounting_proven,
+      ambiguous:ambiguous.last_recorded.batch_id,noBoard:noBoard.last_recorded.status,
+      conflicts:conflict.current.status};
+  });
+  assert.deepEqual(mountingCheck,{observed:2,last:'TEST-NEW-LCD',latestKnown:false,active:true,
+    ambiguous:null,noBoard:'unverified',conflicts:'unverified'});
   const expected=await page.evaluate(()=>window.caseData.views);
   assert.equal(expected.length,9);
   for (const id of expected) {
@@ -247,7 +270,10 @@ try {
       if(op==='materials'){
         const current={sn:'TRACE-MATERIAL',autCmf2:'TRACE-PCBA',matId:'TRACE-CODE',bindStatus:'Y',createTime:'20240101090000'};
         const prior={...current,autCmf2:'TRACE-OLD-BOARD',bindStatus:'N',createTime:'20231231220000',updateTime:'20240101080000'};
-        return {rows:filters.sn==='TRACE-PCBA'?[current]:[current,prior,{...prior,matId:'DIFFERENT-PART',autCmf2:'NO-MATCH'}]};
+        const own={sn:'TRACE-PCBA',snName:'PCBA',snBatchId:'LAB-NEW',createTime:'20240101090000',lineId:'TAN10103',bindStatus:'Y'};
+        return {rows:filters.sn==='TRACE-PCBA'?[current,own,
+          {...own,snBatchId:'LAB-OLD',createTime:'20231231090000',bindStatus:'N'}]:
+          [current,prior,{...prior,matId:'DIFFERENT-PART',autCmf2:'NO-MATCH'}]};
       }
       if(op==='repairs')return {rows:[{lotId:filters.sn,defectEntryTime:'2024-01-01T10:00:00-03:00',
         lineId:'TAN10103',defectCode:'F-REPAIR',repairUser:'USER-TRACE',repairComment:'Comentário sintético',repairTime:'2024-01-01T11:00:00-03:00'}]};
@@ -337,7 +363,11 @@ try {
         monitor.stop();
         delete document.hidden;
       }
+      for(const sheet of ['INDICADORES','ANALISE','DETALHES_INDICADORES','CONTEXTOS_3022']){
+        if(!workbook.Sheets[sheet])throw Error('Aba ausente '+sheet);
+      }
       const repairSheet=globalThis.XLSX.utils.sheet_to_json(workbook.Sheets.REPAROS_3012);
+      const analyses=globalThis.XLSX.utils.sheet_to_json(workbook.Sheets.ANALISE);
       return {grades:gradesBeforeMonitor,saved:foregroundCount,monitorStepped,atomicRecovered,
         stableId:prior.datasets.defects[0].occurrence_id===future.datasets.defects[0].occurrence_id,
         matches:future.datasets.material_reuse[0]?.previous_pcbas,
@@ -351,6 +381,7 @@ try {
         repairKnowledge:repairKnowledge?.source,localRepairs:local.repair_3012.length,excludedBoundary:atBoundary.rows.length,
         previousDebug:future.datasets.history_contexts[0]?.historical_pcba,previousClock:future.datasets.history_contexts[0]?.defect_time,
         exportTop:!!workbook.Sheets.TOP3_FPY,exportMaterial:!!workbook.Sheets.HIST_MATERIAL,
+        exportMountings:analyses[0]?.['Montagens conhecidas'],
         exportRepair:repairSheet.length,atExport:repairSheet.find(row=>row.PCBA==='TRACE-OLD-BOARD')?.['A6900 na janela 3022'],
         atRole:local.process_events[0]?.station};
     } finally {engine.stop();db.close();}
@@ -360,7 +391,7 @@ try {
     rejectedScope:true,repairComment:'Comentário sintético',repairAuthor:'USER-TRACE',repairName:null,
     independentRepair:true,resumedWithoutReads:true,repairBoards:2,repairCoverage:'partial',componentKnowledge:'3074 · vínculo',
     otherLineKnowledge:0,repairKnowledge:'3012 · registro de reparo',localRepairs:1,excludedBoundary:0,
-    previousDebug:'TRACE-OLD-BOARD',previousClock:null,exportTop:true,exportMaterial:true,exportRepair:2,
+    previousDebug:'TRACE-OLD-BOARD',previousClock:null,exportTop:true,exportMaterial:true,exportMountings:2,exportRepair:2,
     atExport:'Analista Exemplo',atRole:'A6900'});
   await context.setOffline(true);
   assert.equal(await page.evaluate(async()=>{

@@ -70,3 +70,11 @@ O leitor JSON 3028 inclui a query `_dc`. A 3012 faz uma tentativa adicional para
 O atualizador identifica o diretório usado no perfil Edge dedicado. O candidato de extensão é verificado pelo manifesto e pela integridade dos arquivos. O painel verifica a versão carregada. A comparação e os testes físicos do Edge no posto permanecem abertos.
 
 O pedido descreve duas capturas HTTP de seis e dezoito entradas. Os dois arquivos não estavam disponíveis como anexos no ambiente de execução. O código incorpora as estruturas relatadas e preserva os limites de prova da paginação. A equipe revisora precisa confrontar os arquivos já capturados, a completude nativa de classificação e agrupamento e os filtros efetivos antes de assinar a 3028 integral. A 3012 pode ser aprovada separadamente após a conferência do contrato privado e da evidência do posto. Mantenha a publicação A-MES desabilitada e a agenda sob ativação expressa.
+
+## Evidências físicas recebidas em 4 de dezembro
+
+Foram lidas as 24 entradas das duas capturas e comparadas as quatro cópias idênticas da configuração 3028 com o catálogo privado. Houve 23 respostas HTTP 200 e uma tentativa sem resposta HTTP. O MES não estava acessível pelo ambiente Cloud nesta sessão. O proxy encerrou a conexão antes de entregar a página.
+
+O contrato privado assinado da 3012 cobre o POST JSON com e sem SN. O contrato 3028 cobre as quatro rotas, a coluna nativa de linha, os filtros e os envelopes capturados. Os leitores de classificação e agrupamento exigem uma página final vazia e releitura estável, pois ambas as grades omitiram o total. Uma página repetida ou omissão de escopo impede a gravação integral. Os metadados capturados são evidência física do protocolo. A completude pelo conector e a igualdade com a tela nativa permanecem pendentes.
+
+A edição API preserva os vínculos de lote que a própria PCBA confirma na 3074. O mesmo material em mais de um lote ou com códigos ambíguos fica separado. Análises 2114 sem relógio continuam como sequências. As abas de indicadores, análise e registro de indicadores do Excel usam os seletores de reuso da Central. A equivalência integral do Excel V0.16 ainda depende de comparação de conteúdo, layout e navegação com o original.

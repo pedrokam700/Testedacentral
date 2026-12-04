@@ -157,7 +157,7 @@ try {
   await replace('ames/agent-client.mjs', /const canOpenOfficial=.*;\n  const canPairFromOfficial=.*;/,
     'const canOpenOfficial=()=>false;\n  const canPairFromOfficial=()=>false;');
   // Keep the existing offline shell and notifications on the separate origin.
-  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','qualification','storage','production-proof','process-context','production-capture','project-production','production-http','connector','jobs','sn-investigation','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
+  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','qualification','storage','production-proof','process-context','production-capture','project-production','production-http','connector','jobs','sn-investigation','mounting-3074','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
   const cacheVersion = createHash('sha256').update(baseline.sha).update(await readFile(new URL(import.meta.url)));
   for (const file of workerFiles) cacheVersion.update(await readFile(join(here,'overlay',file+'.mjs')));
   await replace('sw.js', /^const CACHE_REVISION=[^;]+;/m,

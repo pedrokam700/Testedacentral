@@ -14,7 +14,7 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
        !encodings.includes(route.encoding) || !['GET','POST'].includes(route.method) ||
        (route.method==='GET')!==(route.encoding==='query') ||
        ![route.root,route.pageParam,route.startParam,route.limitParam].every(field) ||
-       !(route.pagination==='single' ? ['classification','grouped'].includes(grade)&&route.total===null : field(route.total)) ||
+       !(['single','probe'].includes(route.pagination) ? ['classification','grouped'].includes(grade)&&route.total===null : field(route.total)) ||
        new Set([route.pageParam,route.startParam,route.limitParam]).size!==3) {
       throw Error('Contrato HTTP 3028 não aprovado para '+grade+'.');
     }
@@ -56,11 +56,13 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
     catch { throw Error(grade+' · sessão ou resposta JSON indisponível.'); }
     if(data?.success!==true || data?.msgcode!=='CMN-0000' ||
         data.statusvalue!==undefined && String(data.statusvalue)!=='0')throw Error(grade+' · retorno de negócio sem sucesso.');
-    const total=route.pagination==='single'?null:data[route.total];
+    const withoutTotal=['single','probe'].includes(route.pagination);
+    const total=withoutTotal?null:data[route.total];
     const rows=data[route.root]===null && total===0 ? [] : data[route.root];
-    if(!Array.isArray(rows) || total===null && (route.pagination!=='single' || rows.length>10000 || page!==1 ||
-        Object.hasOwn(data,'total')&&data.total!==rows.length) ||
-        total!==null && (!Number.isSafeInteger(total) || total<0))throw Error(grade+' · envelope inválido.');
+    if(!Array.isArray(rows) || withoutTotal && (
+        route.pagination==='single' && (rows.length>10000 || page!==1 || Object.hasOwn(data,'total')&&data.total!==rows.length) ||
+        route.pagination==='probe' && (rows.length>limit || Object.hasOwn(data,'total'))) ||
+        !withoutTotal && (!Number.isSafeInteger(total) || total<0))throw Error(grade+' · envelope inválido.');
     return {request,total,rows};
   };
 }

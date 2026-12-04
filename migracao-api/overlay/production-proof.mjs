@@ -11,7 +11,7 @@ function stable(value) {
   return value;
 }
 
-const population=(rows,omit=new Set())=>JSON.stringify(rows.map(row=>
+export const population=(rows,omit=new Set())=>JSON.stringify(rows.map(row=>
   JSON.stringify(stable(Object.fromEntries(Object.entries(row).filter(([key])=>!omit.has(key)))))).sort());
 
 const plantClock=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',
@@ -30,16 +30,20 @@ function checkedGrid(name, source, scope) {
       source.first.length!==source.recheck.length || !Number.isSafeInteger(source.limit) || source.limit<1)
     throw Error(name+' · grade ou releitura ausente.');
   const total=source.first[0].total;
-  const single=source.pagination==='single'&&['classification','grouped'].includes(name);
-  if (single ? total!==null||source.first.length!==1 : !Number.isSafeInteger(total) || total<0 ||
-      Math.max(1,Math.ceil(total/source.limit))!==source.first.length)
+  const optional=['classification','grouped'].includes(name);
+  const single=optional&&source.pagination==='single';
+  const probe=optional&&source.pagination==='probe';
+  if(single ? total!==null||source.first.length!==1 : probe ? total!==null||source.first.at(-1).rows?.length!==0 :
+      !Number.isSafeInteger(total)||total<0||Math.max(1,Math.ceil(total/source.limit))!==source.first.length)
     throw Error(name+' · total de páginas incompatível.');
   const rows=[];
   const signatures=new Set();
   for (const [index,page] of source.first.entries()) {
     const witness=source.recheck[index];
     const start=index*source.limit;
-    const count=single?page.rows?.length:Math.min(source.limit,Math.max(0,total-start));
+    const count=single?page.rows?.length:probe?page.rows?.length:Math.min(source.limit,Math.max(0,total-start));
+    if(probe && (count>source.limit || index<source.first.length-2&&count!==source.limit ||
+        index<source.first.length-1&&count===0))throw Error(name+' · população sem total não pôde ser paginada.');
     const params={...scope,page:index+1,start,limit:source.limit};
     for (const read of [page,witness]) {
       if (read?.total!==total || !read.request || Object.entries(params).some(([key,value])=>read.request[key]!==value) ||
@@ -57,11 +61,17 @@ function checkedGrid(name, source, scope) {
     rows.push(...page.rows);
   }
   for (const row of rows) {
-    const fields=['lineId','lineIdNew'].map(key=>normalize(row[key])).filter(Boolean);
-    // A selectable dimension or an aggregate can never be assigned to a line
-    // solely because the outbound request contained that line.
-    const proven=source.lineField && ['lineId','lineIdNew'].includes(source.lineField) && normalize(row[source.lineField])===scope.lineId;
-    if (fields.some(value=>value!==scope.lineId) || (['summary','detail'].includes(name) && !proven))
+    const selected=source.lineField&&normalize(row[source.lineField]);
+    const aliases=['lineId','lineIdNew'].filter(field=>field!==source.lineField)
+      .flatMap(key=>{
+        const value=normalize(row[key]);
+        if(!value)return [];
+        return source.lineField?value.split(/[,;|\s]+/).filter(item=>/^TAN1010[123]$/.test(item)):[value];
+      });
+    // The native column proves scope. Other explicit physical lines still
+    // contradict it, while internal codes in a second alias do not.
+    if(selected&&selected!==scope.lineId || aliases.some(value=>value!==scope.lineId) ||
+        ['summary','detail'].includes(name)&&selected!==scope.lineId)
       throw Error(name+' · linha da resposta não comprovada.');
     if (name==='detail') {
       if (!normalize(row.lotId) || !normalize(row.productModel || row.prodModel))

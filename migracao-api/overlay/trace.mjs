@@ -1,4 +1,5 @@
 import {factoryWallMinute} from '../data/history.mjs';
+import {boardMountings} from './mounting-3074.mjs';
 import {projectPassages,projectDebug,exactLinks} from './sn-investigation.mjs';
 
 const text=value=>typeof value==='string'||typeof value==='number'?String(value).trim():'';
@@ -40,6 +41,7 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
     const byPcba=Map.groupBy(defects,row=>row.pcba_sn);
     const rows={pcba_history:[],material_reuse:[],history_contexts:[],process_timeline:[]};
     const warnings=[];
+    const board_mountings=[];
     const modes={
       full:['materials','debug','process'],reuse_only:['materials','debug'],process_only:['process']
     };
@@ -93,6 +95,11 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
       }
       if(sources.includes('materials')){
         const bindings=await read('materials',{sn});
+        const {cycles}=boardMountings(bindings||[],sn);
+        const latestFailure=byPcba.get(sn).map(row=>clock(row.defect_time)).filter(Boolean).sort().at(-1);
+        const observed=cycles.filter(row=>row.line===snapshot.line_id && latestFailure && row.bind_time<=latestFailure);
+        if(observed.length)board_mountings.push({pcba_sn:sn,product_model:boardProduct,source_view:'3074',
+          pcba_known_use_count:observed.length,cycles:observed});
         const scoped=(bindings||[]).filter(row=>text(row.autCmf2)===sn && text(row.sn) && text(row.matId));
         const uniqueParts=[...new Map(scoped.map(row=>[JSON.stringify([row.sn,row.matId]),row])).values()];
         for(const link of uniqueParts){
@@ -139,6 +146,6 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
       }
     }
     if(boards.length>maxBoards || parts>maxParts)warnings.push('Limite local de consultas atingido. Cobertura parcial.');
-    return {rows,warnings,sources,linkedProcess};
+    return {rows,warnings,sources,linkedProcess,board_mountings};
   };
 }

@@ -122,3 +122,29 @@ test('3012 diagnosis skips throwing ExtJS proxies, resolves only the unique visi
     assert.throws(()=>inspect3028(path),/Mais de uma grade/);
   }finally{delete globalThis.window;delete globalThis.location;}
 });
+
+test('3028 proves total-free grades with a final empty page and requires stable rereads',async()=>{
+  const withProbe={...schema,classification:{approved:true,limit:2,lineField:null,pagination:'probe'},
+    grouped:{approved:true,limit:2,lineField:null,pagination:'probe'}};
+  const requests=[];
+  const rows={classification:[{qty:20},{qty:31},{qty:42}],grouped:[{qty:10},{qty:15}]};
+  const reader=async(grade,request)=>{
+    requests.push(grade+request.page);
+    if(rows[grade])return {request,total:null,rows:rows[grade].slice(request.start,request.start+request.limit)};
+    return response(grade,request);
+  };
+  const collected=await createProductionCollector(reader,withProbe)(period);
+  assert.equal(collected.grids.classification.length,3);
+  assert.equal(collected.counts.nativeGroupedTotal,25);
+  assert.equal(requests.filter(name=>name==='classification3').length,2);
+  assert.equal(requests.filter(name=>name==='grouped2').length,2);
+  let repeated=0;
+  await assert.rejects(createProductionCollector(async(grade,request)=>{
+    if(grade==='classification'){
+      repeated++;
+      return {request,total:null,rows:rows.classification.slice(0,2)};
+    }
+    return reader(grade,request);
+  },withProbe)(period),/repetiu uma página/);
+  assert.equal(repeated,2);
+});
