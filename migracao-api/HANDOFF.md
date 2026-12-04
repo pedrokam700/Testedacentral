@@ -170,3 +170,11 @@ A CI verificou em laboratório a instalação Windows, o diagnóstico somente le
 O ZIP privado do contrato contém exatamente o JSON anteriormente revisado, sem nova chave ou assinatura. A edição API reaproveita uma rota acessível e não inicia guardian. O reparo de rede é uma operação separada e autorizada para instalação isolada. A execução da preparação em rede corporativa permanece sem teste físico.
 
 Próxima ação única: abrir uma nova tarefa **Codex Local** no Windows e entregar o projeto da edição API ao agente. Use este handoff para localizar a instalação e o contrato privado e retomar a partir da verificação da rota existente, da importação única, se pendente, e de **Atualizar esta linha**. A primeira coleta integral 3028, as demais consultas no MES real, o uso desassistido e a paridade V0.16 continuam dependentes da evidência no posto.
+
+### Checkpoint do posto Windows · 04/12/2026
+
+A tarefa local confirmou a rota de host /32 já usada pela Central Python, abertura TCP na porta HTTP e resposta HTTP 302 do A-MES. A verificação usou somente leitura, sem modificar a rede. A instalação Python em execução declara a base qualificada `8c84dab96`. A sessão autenticada do Edge dedicado ainda precisa de confirmação. O controle de interface interrompeu a inspeção por não conseguir identificar a URL da aba com segurança.
+
+A instalação API existente servia `218c33f`, com conector 0.5.0 registrado em uma pasta separada do runtime. O workspace de desenvolvimento foi separado da instalação. O artefato oficial do Actions para `11769da` foi transferido e verificado no Windows pelo SHA-256 do ZIP interno e pelos hashes dos 253 arquivos. A branch de distribuição ainda aponta para um pacote anterior. Os 22 testes API passaram localmente na revisão distribuída.
+
+O contrato original foi localizado na entrega privada da tarefa anterior, com identificação do hash do JSON. A cópia dos bytes para o Windows ainda está pendente. O contrato continua separado do repositório público. A próxima evidência física é confirmar a versão carregada no Edge, a sessão A-MES e a aprovação do contrato no perfil já autorizado antes da coleta integral 3028 e da leitura 3012.
