@@ -2,6 +2,7 @@ import {appendBackupControls} from './backup-controls.mjs';
 import {browserQuery} from './connector.mjs';
 import {readNetwork} from './network-state.mjs';
 import {checks,qualifyPost} from './qualification.mjs';
+import {jobLockName} from './jobs.mjs';
 
 const servicesByStore=new WeakMap();
 export function registerProofStorage(store,storage,firebase) {
@@ -74,13 +75,17 @@ export function mountProof(root,store) {
     download.onclick=null;
     status.textContent='Homologação em andamento.';
     try{
-      const report=await qualifyPost({period:{line,start:period.start,end:period.end},sn:serial,
+      const db=await service.storage();
+      if(!visible())return;
+      if(!navigator.locks)throw Error('A fila local está indisponível nesta aba.');
+      const report=await navigator.locks.request(jobLockName(db.uid),{ifAvailable:true},lock=>lock?qualifyPost({
+        period:{line,start:period.start,end:period.end},sn:serial,
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(480000)]),
         query:browserQuery,
         network:readNetwork,
         runtime:()=>fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2500)}).then(res=>res.json()),
-        storage:async()=>(await service.storage()).checkStorage(),
-        projection:async()=>(await service.storage()).checkProjectedPeriod(line,period.start,period.end),
+        storage:()=>db.checkStorage(),
+        projection:()=>db.checkProjectedPeriod(line,period.start,period.end),
         firebase:service.firebase,
         onStep(name,{detail}){
           if(!visible()){controller.abort();return;}
@@ -88,8 +93,9 @@ export function mountProof(root,store) {
           item.textContent=checks[name]+' · '+detail;
           list.append(item);
         }
-      });
+      }):null);
       if(!visible())return;
+      if(!report){status.textContent='Há uma coleta ou homologação em execução. Aguarde o término para verificar novamente.';return;}
       status.textContent='Verificação encerrada. Confira as etapas e baixe o diagnóstico consolidado.';
       download.hidden=false;
       download.onclick=()=>{
@@ -99,8 +105,9 @@ export function mountProof(root,store) {
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),10000);
       };
-    }catch{
-      if(visible())status.textContent=controller.signal.aborted?'Verificação cancelada.':'A verificação atingiu o limite de tempo.';
+    }catch(error){
+      if(visible())status.textContent=controller.signal.aborted?'Verificação cancelada.':
+        error.name==='TimeoutError'?'A verificação atingiu o limite de tempo.':error.message;
     }finally{
       button.disabled=false;
       cancel.hidden=true;

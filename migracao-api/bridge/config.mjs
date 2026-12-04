@@ -10,7 +10,8 @@ const status=document.querySelector('#action-status');
 const byId=id=>document.getElementById(id);
 const sessionLabels={unconfigured:'Aguardando catálogo',permission:'Aguardando permissão',closed:'Aba MES fechada',
   multiple:'Mais de uma aba do MES',login:'Login necessário',open:'Aba disponível · sessão ainda sem consulta verificada',
-  verified:'Sessão verificada por consulta recente',reload:'Recarregue a aba do MES', 'not-home':'Abra a tela inicial do MES'};
+  verified:'Sessão verificada por consulta recente',reload:'A conexão com a guia será verificada na próxima leitura',
+  sleeping:'Guia MES suspensa · a próxima leitura tentará retomá-la', 'not-home':'Abra a tela inicial do MES'};
 const contractLabels={pending:'Pendente',disabled:'Desativado',invalid:'Pendente · contrato inválido'};
 let storedProfile;
 byId('connector-version').textContent='Versão '+chrome.runtime.getManifest().version;
@@ -79,7 +80,7 @@ connect.onclick=async()=>{
     if (!await chrome.permissions.request({origins:[origin.protocol+'//'+origin.hostname+'/*']}))
       throw Error('Acesso ao endereço do MES não concedido.');
     const script={id:'ames-api-proof',matches:[origin.protocol+'//'+origin.hostname+'/asymes/*'],
-      js:['mes-client.js','grid-client.js','repair-client.js','mes-tab.js'],runAt:'document_idle'};
+      js:['mes-tab.js'],runAt:'document_idle'};
     const registered=await chrome.scripting.getRegisteredContentScripts({ids:[script.id]});
     if (registered.length) await chrome.scripting.updateContentScripts([script]);
     else await chrome.scripting.registerContentScripts([script]);

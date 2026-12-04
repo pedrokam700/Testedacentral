@@ -2,43 +2,28 @@ import {inspect3028} from './inspect-3028.mjs';
 import {operations,gridNames} from './allowed.mjs';
 import {verifyContracts} from './contracts.mjs';
 import {nativeTraffic} from './native-traffic.mjs';
+import {hostPattern,inspectMesSession,mesTabs,readyMesTab} from './mes-session.mjs';
 
 const central='http://127.0.0.1:8876/Central-de-Controle-/';
 const settings=chrome.runtime.getURL('config.html');
 let busy=false;
 
-async function mesTab(windowId) {
-  const {profile}=await chrome.storage.local.get('profile');
+async function mesTab(profile,windowId,background) {
   if (!profile) throw Error('Configure o catálogo privado no conector API.');
-  const candidates=(await mesTabs(profile,windowId)).filter(tab=>new URL(tab.url).pathname==='/asymes/home');
-  if (candidates.length!==1) throw Error('Mantenha uma única aba autenticada do A-MES nesta janela da edição API.');
-  return candidates[0];
+  if(!await hasPermission(profile))throw Error('O Edge não concedeu acesso à origem configurada do A-MES.');
+  return readyMesTab(chrome,profile,windowId,{activate:!background});
 }
 
-async function mesTabs(profile,windowId){
-  const origin=new URL(profile.origin);
-  const tabs=await chrome.tabs.query({windowId,url:origin.protocol+'//'+origin.hostname+'/asymes/*'});
-  return tabs.filter(tab=>tab.url&&new URL(tab.url).origin===profile.origin&&!tab.discarded);
-}
+const hasPermission=profile=>chrome.permissions.contains({origins:[hostPattern(profile)]});
 
 async function connectorState(windowId){
   const {profile,contractApproval,native3028,native3012}=await chrome.storage.local.get(
     ['profile','contractApproval','native3028','native3012']);
   if(!profile)return {catalog:false,permission:false,contract:'pending',session:'unconfigured'};
-  const origin=new URL(profile.origin);
-  const permission=await chrome.permissions.contains({origins:[origin.protocol+'//'+origin.hostname+'/*']});
+  const permission=await hasPermission(profile);
   const approval=contractApproval?.bundle?await verifyContracts(contractApproval.bundle,
     {trusted:contractApproval.trusted,profile,receipt:native3028,repairReceipt:native3012}).catch(()=>null):null;
-  let session=permission?'closed':'permission';
-  if(permission){
-    const tabs=await mesTabs(profile,windowId);
-    const home=tabs.filter(tab=>new URL(tab.url).pathname==='/asymes/home');
-    if(home.length>1)session='multiple';
-    else if(home.length===1){
-      const health=await chrome.tabs.sendMessage(home[0].id,{type:'mes-tab-state'},{frameId:0}).catch(()=>null);
-      session=['login','open','verified'].includes(health?.state)?health.state:'reload';
-    }else if(tabs.length)session='not-home';
-  }
+  const session=permission?await inspectMesSession(chrome,profile,windowId):'permission';
   return {catalog:true,permission,session,production:!!approval?.production,repairs:!!approval?.repairs,
     contract:approval?'active':contractApproval?.bundle?'invalid':contractApproval?.trusted?'disabled':'pending',
     revision:approval?.revision??null,hasTrustedKey:!!contractApproval?.trusted};
@@ -59,7 +44,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       if(message.type==='connector-state')return connectorState(message.windowId);
       const {profile}=await chrome.storage.local.get('profile');
       if(!profile)throw Error('Configure o catálogo privado.');
-      const tabs=await mesTabs(profile,message.windowId);
+      if(!await hasPermission(profile))throw Error('O Edge não concedeu acesso ao A-MES.');
+      const tabs=await mesTabs(chrome,profile,message.windowId);
       const existing=tabs.find(tab=>new URL(tab.url).pathname==='/asymes/home')||tabs[0];
       if(existing)await chrome.tabs.update(existing.id,{active:true});
       else await chrome.tabs.create({url:profile.origin+'/asymes/home',windowId:message.windowId});
@@ -69,8 +55,9 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   }
   if(!proof && !background && !inspect && !manage && !traffic) return;
   async function read(){
-    if (busy) throw Error('Já há uma verificação 3028 em andamento.');
-    busy=true;
+    const passive=(proof||background)&&['capabilities','open-mes'].includes(message.operation);
+    if (!passive&&busy)throw Object.assign(Error('O conector está ocupado com outra leitura ou diagnóstico do A-MES.'),{code:'mes-busy'});
+    if(!passive)busy=true;
     try {
       const {profile,contractApproval,native3028,native3012}=await chrome.storage.local.get(['profile','contractApproval','native3028','native3012']);
       if(manage){
@@ -93,24 +80,22 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         }).catch(()=>null);
       }
       if ((proof||background) && message.operation==='capabilities') {
-        const origin=profile?new URL(profile.origin):null;
-        const permission=origin?await chrome.permissions.contains({origins:[origin.protocol+'//'+origin.hostname+'/*']}):false;
+        const permission=profile?await hasPermission(profile):false;
         return {configured:!!profile,permission,contractRevision:approval?.revision||null,production:approval?.production?.schema||null,repairs:!!approval?.repairs,repairPeriod:approval?.repairs?.periodOnly===true,
           connectorVersion:chrome.runtime.getManifest().version};
       }
       if((proof||background) && message.operation==='open-mes'){
         if(!profile)throw Error('Configure o catálogo privado no conector API.');
-        const origin=new URL(profile.origin);
-        const tabs=await chrome.tabs.query({windowId:sender.tab.windowId,url:origin.protocol+'//'+origin.hostname+'/asymes/*'});
-        const tab=tabs.find(item=>item.url && new URL(item.url).origin===profile.origin &&
-          new URL(item.url).pathname==='/asymes/home');
+        if(!await hasPermission(profile))throw Error('O Edge não concedeu acesso ao A-MES.');
+        const tabs=await mesTabs(chrome,profile,sender.tab.windowId);
+        const tab=tabs.find(item=>new URL(item.url).pathname==='/asymes/home')||tabs[0];
         if(tab && !background)await chrome.tabs.update(tab.id,{active:true});
         if(!tab)await chrome.tabs.create({url:profile.origin+'/asymes/home',windowId:sender.tab.windowId,active:!background});
         if(background)await chrome.windows.update(sender.tab.windowId,{state:'minimized'}).catch(()=>{});
         return {ok:true};
       }
       if(proof && message.operation==='native-summary'){
-        const tab=await mesTab(sender.tab.windowId);
+        const tab=await mesTab(profile,sender.tab.windowId,false);
         const status={production:!!native3028,repairs:!!native3012};
         for(const [kind,key,stored,repairPath] of [
           ['production','native3028',native3028,null],['repairs','native3012',native3012,profile?.paths?.repairs]
@@ -128,7 +113,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       if (proof && !operations.includes(message.operation) && message.operation!=='grid-3028' && !(message.operation==='repairs' && approval?.repairs)) throw Error('Consulta não autorizada.');
       if ((proof||background) && message.operation==='grid-3028' &&
           (!approval?.production || !gridNames.includes(message.filters?.grade))) throw Error('Contratos integrais da 3028 pendentes.');
-      const tab=await mesTab(inspect||traffic?message.windowId:sender.tab.windowId);
+      const tab=await mesTab(profile,inspect||traffic?message.windowId:sender.tab.windowId,background);
       if(traffic){
         const paths=[...Object.values(native3028?.grids||{}).map(grid=>grid.path),
           ...(profile?.paths?.repairs?['/asymes'+profile.paths.repairs]:[])];
@@ -148,11 +133,13 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         return {receipt:execution.result};
       }
       try {
-        return await chrome.tabs.sendMessage(tab.id,{type:'query-mes',operation:message.operation,
+        const result=await chrome.tabs.sendMessage(tab.id,{type:'query-mes',operation:message.operation,
           filters:message.filters,reviewed:message.operation==='grid-3028'?approval.production.routes:message.operation==='repairs'?approval.repairs:null},{frameId:0});
-      } catch { throw Error('Recarregue a aba autenticada do A-MES para ativar o conector.'); }
-    } finally {busy=false;}
+        if(result===undefined)throw Error('Resposta ausente');
+        return result;
+      } catch { throw Object.assign(Error('A comunicação com o A-MES foi interrompida durante a leitura. Execute novamente somente após conferir a sessão.'),{code:'mes-interrupted'}); }
+    } finally {if(!passive)busy=false;}
   }
-  read().then(respond,error=>respond({error:error.message}));
+  read().then(respond,error=>respond({error:error.message,code:error.code}));
   return true;
 });

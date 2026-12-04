@@ -11,6 +11,7 @@ const live=['queued','running','cancelling'];
 const gradeLabel={summary:'Resumo',classification:'Classificação',grouped:'Agrupamento',detail:'Detalhamento'};
 const time=()=>new Date().toISOString();
 const exactSn=v=>typeof v==='string' && v.trim() && v.trim().length<=128 && !/[\x00-\x1f\x7f]/.test(v);
+export const jobLockName=uid=>'central-api-job:'+uid;
 
 export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Date(),interval=2000,updated=()=>{},
   background=false,scheduledOnly=false}={}) {
@@ -260,7 +261,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
   }
   async function runAvailable(){
     if(!locks)return;
-    await locks.request('central-api-job:'+db.uid,{ifAvailable:true},async lock=>{
+    await locks.request(jobLockName(db.uid),{ifAvailable:true},async lock=>{
       if(!lock || session.signal.aborted)return;
       const job=(await list()).reverse().find(item=>live.includes(item.status)&&(!scheduledOnly||item.scope.scheduled));
       if(!job)return;

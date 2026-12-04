@@ -276,12 +276,23 @@ try {
   const prototype = join(here, '..', 'central-mes-api');
   await cp(join(prototype, 'profile.mjs'), join(output, 'conector-api', 'profile.mjs'));
   const client = await readFile(join(prototype, 'mes-client.mjs'), 'utf8');
-  await writeFile(join(output, 'conector-api', 'mes-client.js'), client.replace(/^export /gm, '')
+  const mesClient=client.replace(/^export /gm, '')
     .replace('signal: AbortSignal.timeout(20000)', 'signal: AbortSignal.any([AbortSignal.timeout(20000), deadline])')
-    .replace('async function page(path, format, payload)', 'const deadline = AbortSignal.timeout(25000);\n  async function page(path, format, payload)'));
+    .replace('async function page(path, format, payload)', 'const deadline = AbortSignal.timeout(25000);\n  async function page(path, format, payload)');
   const grid = await readFile(join(here,'overlay','production-http.mjs'),'utf8');
-  await writeFile(join(output,'conector-api','grid-client.js'), grid.replace(/^export /gm,''));
-  await cp(join(here, 'bridge','mes-tab.js'), join(output, 'conector-api', 'mes-tab.js'));
+  const gridClient=grid.replace(/^export /gm,'');
+  const repairClient=await readFile(join(here,'bridge','repair-client.js'),'utf8');
+  const receiver=await readFile(join(here,'bridge','mes-tab.js'),'utf8');
+  // Older profiles may still have the separate helpers in their dynamic registration.
+  await writeFile(join(output,'conector-api','mes-client.js'),mesClient);
+  await writeFile(join(output,'conector-api','grid-client.js'),gridClient);
+  await writeFile(join(output,'conector-api','mes-tab.js'),`(()=>{
+    if(location.pathname!=='/asymes/home')return;
+    const installed=globalThis.__centralAmesReceiver;
+    if(installed&&chrome.runtime.onMessage.hasListener(installed))return;
+    ${mesClient}\n${gridClient}\n${repairClient}\n${receiver}
+    globalThis.__centralAmesReceiver=onMesMessage;
+  })();\n`);
   const apiRevision = git(['-C', here, 'rev-parse', 'HEAD']);
   const extensionVersion=JSON.parse(await readFile(join(output,'conector-api','manifest.json'),'utf8')).version;
   const workingChanges = git(['-C', here, 'status', '--porcelain', '--', '.', '../central-mes-api']);

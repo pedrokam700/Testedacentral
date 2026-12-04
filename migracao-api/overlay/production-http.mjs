@@ -62,7 +62,13 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
     if(!Array.isArray(rows) || withoutTotal && (
         route.pagination==='single' && (rows.length>10000 || page!==1 || Object.hasOwn(data,'total')&&data.total!==rows.length) ||
         route.pagination==='probe' && (rows.length>limit || Object.hasOwn(data,'total'))) ||
-        !withoutTotal && (!Number.isSafeInteger(total) || total<0))throw Error(grade+' · envelope inválido.');
+        !withoutTotal && (!Number.isSafeInteger(total) || total<0)){
+      const kind=value=>value===undefined?'ausente':value===null?'nulo':Array.isArray(value)?'lista':typeof value;
+      const detail=withoutTotal?(Object.hasOwn(data,'total')?'total inesperado':
+        Array.isArray(rows)?'lista fora dos limites da página':'lista '+kind(rows)):
+        'lista '+kind(rows)+', total '+kind(total);
+      throw Error(grade+' · envelope inválido ('+detail+').');
+    }
     return {request,total,rows};
   };
 }
