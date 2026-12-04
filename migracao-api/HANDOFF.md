@@ -249,3 +249,11 @@ Em laboratório no Windows passaram 23 testes unitários e a regressão da inter
 ### Evidência posterior do posto · 04/12/2026
 
 Antes de instalar a correção, o painel da versão 11769da mostrou um job real encerrado em cerca de três segundos sem linhas salvas. O aviso geral era “Há linhas pendentes”. A guia do A-MES aparecia descartada no Edge. A ausência de revisão está confirmada; a causa específica deve ser lida do recibo persistido. O cliente atualizado recupera o erro por linha dos jobs antigos que não o traziam no campo principal. Essa leitura não dispara outra coleta.
+
+### Checkpoint do posto Windows · 04/12/2026 · correção instalada e erro real recuperado
+
+A revisão `031d86e` foi instalada na porta 8876 com a atualização portátil. O ZIP de 254 arquivos passou pelo CRC e pela verificação de todos os hashes do manifesto. SHA-256 `bfa69a6edc7c9c580a0c4f4993207de92c46ed2a6db90737a0676ec6619a47d3`. O conector 0.6.0 é byte a byte idêntico ao pacote anterior. A pasta e o ID registrados, a configuração Firebase e o processo da Central Python foram preservados. A agenda e a publicação A-MES estão desativadas.
+
+A interface carregou a revisão nova e mostrou **Atualizar esta linha** habilitado após selecionar o último dia produtivo. O recibo persistido de uma coleta real de Hoje comprova admissão e execução sem gravação de linhas. Em duas linhas, a grade Classificação devolveu uma página repetida sem total; em outra, o Resumo apresentou um envelope inválido. As capturas antigas confirmam a forma das requisições e que Classificação omitia o total nos exemplos anteriores. Elas não comprovam que a primeira resposta represente toda a população. Mantém-se a prova de completude assinada, sem aceitar página repetida ou envelope inválido.
+
+A guia Smart Factory estava descartada no Edge. A tentativa de reativá-la pelo controle assistido foi interrompida pela proteção de verificação de URL. O operador foi instruído a reabrir a guia e testar uma coleta explícita só da Linha 1 no último dia produtivo, já selecionado. Verificar o novo recibo antes de ampliar o teste. A falha anterior não homologa nenhuma das quatro grades. Nenhum dado industrial foi publicado.
