@@ -1,6 +1,6 @@
 # Atualização, instalação e homologação no posto
 
-## Atualização operacional com o conector 0.5.0
+## Atualização operacional com o conector 0.6.0
 
 1. Extraia o ZIP da Central em uma nova pasta. Se houver coleta ativa, aguarde o término. Execute `03_ATUALIZAR_CENTRAL_API.cmd` e confirme `ATUALIZAR` quando solicitado.
 2. No Monitoramento, confira a revisão e a versão do conector carregado. Se a Central solicitar, abra `edge://extensions` no perfil da Central API, use **Recarregar** na extensão instalada e atualize as abas da Central e do A-MES.
@@ -22,7 +22,7 @@ O assistente aceita a configuração Web padrão do Firebase. A senha é usada n
 
 ### Colaboradores no projeto de teste
 
-O posto já confirmou a configuração e o primeiro login. A atualização 0.5.0 utiliza as regras atuais do projeto de teste. Confira o primeiro login e a desativação de uma conta de teste antes de ampliar a equipe.
+O posto já confirmou a configuração e o primeiro login. A atualização 0.6.0 utiliza as regras atuais do projeto de teste. Confira o primeiro login e a desativação de uma conta de teste antes de ampliar a equipe.
 
 Para autorizar outra pessoa, crie a conta dela em **Authentication → Usuários** no mesmo projeto. Em **Perfil → Gestão de Usuários**, informe nome, e-mail e UID e clique em **Autorizar colaborador**. O colaborador entra normalmente com a conta Firebase dele. Promoção, desativação e reativação ficam na mesma tela. O e-mail privado não faz parte da lista de nomes da equipe e as conversas pessoais da CORA ficam vinculadas ao UID.
 
@@ -33,3 +33,15 @@ Para autorizar outra pessoa, crie a conta dela em **Authentication → Usuários
 - Para testar a execução desassistida quando for desejado, habilite Monitoramento na Central e a agenda no assistente. Feche as janelas da edição API e aguarde o próximo disparo. Confira que o Edge reabriu, a sessão estava autenticada, o job foi concluído e a revisão foi gravada. A agenda fica desativada até essa escolha.
 
 O recurso de captura nativa continua disponível no conector caso uma divergência precise de nova evidência. Compartilhe esses recibos somente no canal privado da equipe.
+
+## Continuação no Windows do posto
+
+No aplicativo para Windows, abra **Codex**, inicie uma tarefa nova com **Local** ou a opção de abrir uma pasta local e selecione a pasta do projeto da edição API. Indique a PR #1 e o checkpoint mais recente do handoff. O Codex Local deve primeiro confirmar acesso à instalação experimental e ao navegador do posto. A tarefa Cloud usa outro computador e suas próprias rotas. [Ajuda do Codex Desktop](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex)
+
+Se o aplicativo mostrar o contrato dentro de um ZIP privado, extraia o JSON para uma pasta privada. A importação é única no perfil dedicado. Confira a impressão digital já recebida pelo canal independente da equipe.
+
+## Rede Windows da edição API
+
+Use **Verificar rota do Windows** no Monitoramento ou no assistente. A mesma verificação está no arquivo `04_DIAGNOSTICAR_REDE_AMES.cmd` e compõe o diagnóstico consolidado. Ela mostra alcance TCP, tipo de interface e presença da rota ativa e persistente quando identificável. A leitura autenticada do conector separadamente comprova a sessão MES.
+
+Se o posto já alcançar o MES, use a rota existente. Quando a Central Python coordena a rede, a preparação permanece sob responsabilidade dela. Em uma instalação somente API, `05_PREPARAR_REDE_AMES.cmd` é uma intervenção eventual, mediante autorização de TI. Ele aceita o destino exato aprovado e o perfil WLAN já salvo, protege conexões WLAN diferentes, preserva rotas existentes e só tenta adicionar a rota de host com privilégio autorizado. A verificação e a preparação não alteram DNS, proxy ou gateway padrão. A aplicação não instala outro guardian.
