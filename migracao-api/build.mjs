@@ -20,7 +20,8 @@ try {
   }
   if (git(['-C', source, 'rev-parse', baseline.sha]) !== baseline.sha) throw Error('SHA da Central incompatível.');
   const archive = join(input, 'central.tar');
-  git(['-C', source, 'archive', '--output=' + archive, baseline.sha]);
+  // The browser dependency manifest verifies the original line endings on Windows too.
+  git(['-c', 'core.autocrlf=false', '-C', source, 'archive', '--output=' + archive, baseline.sha]);
   execFileSync('tar', ['-xf', archive, '-C', input]);
   await rm(output, {recursive: true, force: true});
   execFileSync(process.execPath, ['scripts/build-static.mjs'], {
