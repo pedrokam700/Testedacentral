@@ -222,3 +222,11 @@ Print do painel novo do conector confirma catálogo configurado no perfil, permi
 ### Checkpoint do posto — 04/12/2026, 09h42
 
 O print do painel do conector confirma a importação bem-sucedida do contrato: Ativo, revisão 2026120401; catálogo configurado no perfil; permissão Edge concedida; consultas autorizadas 3028 integral, 3074, 3022, 2114 e 3012. A sessão ainda apresenta instrução de recarregar a aba MES. Não confundir autorização contratual com consulta autenticada efetivamente executada. Próxima ação: fechar painel, recarregar abas MES e Central API e devolver a condução ao Codex Local, que deve verificar a sessão, testar a coleta integral 3028 e as demais consultas por fluxos operacionais, corrigir divergências e registrar evidências. Não repetir importação de contrato, catálogo, Firebase ou instalação inicial. Nenhuma coleta integral comprovada neste checkpoint. Manter restrições anteriores e não publicar imagens ou informações privadas do posto.
+
+### Checkpoint do posto Windows · 04/12/2026 · contrato ativo
+
+O operador confirmou a importação do contrato 2026120401 com catálogo configurado, permissão concedida e as cinco consultas autorizadas. A Central exibiu diretamente a revisão 11769da e o conector 0.6.0 carregado. O serviço local respondeu com publicação A-MES desativada.
+
+Na retomada do Monitoramento, a interface mostrava a Linha 1 sem revisão concluída para a janela selecionada. A proteção de uso do navegador interrompeu a ação ao tentar selecionar o último dia produtivo porque não conseguiu verificar a URL. O disparo da 3028 integral e a gravação da revisão continuam sem comprovação. A limitação observada é da operação assistida do navegador. Ainda não há evidência para diagnosticar uma falha do coletor.
+
+Próxima ação pelo controle nativo do posto: recarregar a aba MES se o conector continuar solicitando, selecionar a Linha 1 no último dia produtivo e usar **Atualizar esta linha** uma vez. Conferir o resultado antes de iniciar outra consulta. O catálogo e o contrato já estão ativos.
