@@ -1,0 +1,14 @@
+:root {font: 16px/1.55 system-ui, sans-serif; color: #173340; background: #f2f6f6;}
+main {max-width: 52rem; margin: 2rem auto; padding: 1.5rem; background: white;}
+h1,h2 {line-height: 1.2;}
+label {display: grid; margin: .9rem 0; gap: .25rem;}
+.check {display: flex; align-items: center;}
+ol {padding-inline-start: 1.4rem;}
+li {margin-block: .6rem;}
+textarea, input, button {font: inherit;}
+textarea, input:not([type=checkbox]) {border: 1px solid #82989e; padding: .4rem; border-radius: .2rem;}
+textarea {width: 100%; box-sizing: border-box;}
+button {border: 0; padding: .55rem .9rem; background: #075b61; color: white; cursor: pointer;}
+a {color: #075b61;}
+section a {display: inline-block; margin: .3rem .35rem;}
+[role=status] {font-weight: 600;}

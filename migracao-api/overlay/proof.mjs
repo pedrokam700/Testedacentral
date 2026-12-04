@@ -1,0 +1,116 @@
+import {appendBackupControls} from './backup-controls.mjs';
+import {browserQuery} from './connector.mjs';
+import {readNetwork} from './network-state.mjs';
+import {checks,qualifyPost} from './qualification.mjs';
+import {jobLockName} from './jobs.mjs';
+
+const servicesByStore=new WeakMap();
+export function registerProofStorage(store,storage,firebase) {
+  servicesByStore.set(store,{storage,firebase});
+}
+
+export function mountProof(root,store) {
+  const service=servicesByStore.get(store);
+  const period=store.readingPeriod();
+  const line=store.context().line_id || store.preferredLine();
+  if(!root || !service || !period || !line)return;
+  const scope=[store.sessionGeneration(),line,period.start,period.end].join('|');
+  if(root.dataset.scope===scope)return;
+  root.dataset.scope=scope;
+  root.replaceChildren();
+
+  const form=document.createElement('form');
+  const label=document.createElement('label');
+  label.textContent='SN conhecido no período (opcional)';
+  const sn=document.createElement('input');
+  sn.maxLength=128;
+  sn.autocomplete='off';
+  label.append(sn);
+  const button=document.createElement('button');
+  button.className='button secondary';
+  button.textContent='Homologar Central API';
+  const cancel=document.createElement('button');
+  cancel.className='button secondary';
+  cancel.type='button';
+  cancel.textContent='Cancelar verificação';
+  cancel.hidden=true;
+  const download=document.createElement('button');
+  download.className='button secondary';
+  download.type='button';
+  download.textContent='Baixar diagnóstico';
+  download.hidden=true;
+  const status=document.createElement('p');
+  status.setAttribute('role','status');
+  status.textContent='A verificação usa a linha e o período selecionados. O SN permite testar também histórico, processo, reparos e rastreabilidade.';
+  const list=document.createElement('ul');
+  form.append(label,button,cancel,download);
+  root.append(form,status,list);
+  const connector=document.createElement('p');
+  root.append(connector);
+  void Promise.all([
+    browserQuery('capabilities',{},{signal:AbortSignal.timeout(2500)}),
+    fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2500)}).then(res=>res.json())
+  ]).then(([value,runtime])=>{
+    if(!/^[a-f0-9]{40}$/.test(runtime?.revision||''))return;
+    connector.textContent=value.connectorVersion===runtime.extensionVersion
+      ? 'Revisão '+runtime.revision.slice(0,7)+' · Conector '+runtime.extensionVersion+' carregado.'
+      : 'Revisão '+runtime.revision.slice(0,7)+' · Recarregue o conector no Edge e atualize as abas do MES e da Central.';
+  }).catch(()=>{connector.textContent='Conector indisponível nesta aba. Confira a extensão no Edge.';});
+  appendBackupControls(root,service.storage);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const serial=sn.value.trim();
+    if(serial && !/^[^\s\x00-\x1f\x7f]{1,128}$/.test(serial)){
+      status.textContent='Confira o SN informado.';
+      return;
+    }
+    const owner=store.sessionGeneration();
+    const visible=()=>owner===store.sessionGeneration() && root.dataset.scope===scope;
+    const controller=new AbortController();
+    cancel.onclick=()=>controller.abort();
+    list.replaceChildren();
+    button.disabled=true;
+    cancel.hidden=false;
+    download.hidden=true;
+    download.onclick=null;
+    status.textContent='Homologação em andamento.';
+    try{
+      const db=await service.storage();
+      if(!visible())return;
+      if(!navigator.locks)throw Error('A fila local está indisponível nesta aba.');
+      const report=await navigator.locks.request(jobLockName(db.uid),{ifAvailable:true},lock=>lock?qualifyPost({
+        period:{line,start:period.start,end:period.end},sn:serial,
+        signal:AbortSignal.any([controller.signal,AbortSignal.timeout(480000)]),
+        query:browserQuery,
+        network:readNetwork,
+        runtime:()=>fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2500)}).then(res=>res.json()),
+        storage:()=>db.checkStorage(),
+        projection:()=>db.checkProjectedPeriod(line,period.start,period.end),
+        firebase:service.firebase,
+        onStep(name,{detail}){
+          if(!visible()){controller.abort();return;}
+          const item=document.createElement('li');
+          item.textContent=checks[name]+' · '+detail;
+          list.append(item);
+        }
+      }):null);
+      if(!visible())return;
+      if(!report){status.textContent='Há uma coleta ou homologação em execução. Aguarde o término para verificar novamente.';return;}
+      status.textContent='Verificação encerrada. Confira as etapas e baixe o diagnóstico consolidado.';
+      download.hidden=false;
+      download.onclick=()=>{
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+        link.download='central-api-homologacao.json';
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+      };
+    }catch(error){
+      if(visible())status.textContent=controller.signal.aborted?'Verificação cancelada.':
+        error.name==='TimeoutError'?'A verificação atingiu o limite de tempo.':error.message;
+    }finally{
+      button.disabled=false;
+      cancel.hidden=true;
+    }
+  };
+}

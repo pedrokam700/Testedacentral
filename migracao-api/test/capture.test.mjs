@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createProductionCollector} from '../overlay/production-capture.mjs';
+import {inspect3028} from '../bridge/inspect-3028.mjs';
+
+const grades=['summary','classification','grouped','detail'];
+const period={line:'TAN10103',start:'2026-12-01T07:00',end:'2026-12-02T07:00',mode:'previous_day'};
+const lineId=period.line;
+const schema=Object.fromEntries(grades.map(grade=>[grade,{approved:true,limit:1,lineField:'lineId'}]));
+const data={
+  summary:[{lineId,qty:50,totalDefectQty:1}],
+  classification:[{lineId,qty:50}],
+  grouped:[{defectCode:'F1',qty:3}],
+  detail:[{lineId,lotId:'TEST',productModel:'TEST-MODEL-A'},{lineId,lotId:'TEST',productModel:'TEST-MODEL-B'}]
+};
+const response=(grade,request)=>({request,total:data[grade].length,rows:data[grade].slice(request.start,request.start+request.limit)});
+
+test('reads all four grids with reverse witnesses and one integral scope',async()=>{
+  const sequence=[];
+  const read=async(grade,params)=>{
+    sequence.push(grade+params.page);
+    assert.equal(params.lineId,lineId);
+    assert.equal(params.dateFrom,'20261201');
+    if (grade==='grouped'||grade==='detail') assert.equal(params.prodModel,'');
+    else assert.ok(!Object.hasOwn(params,'prodModel'));
+    return response(grade,params);
+  };
+  const collected=await createProductionCollector(read,schema)(period);
+  assert.deepEqual(sequence,['summary1','classification1','grouped1','detail1','detail2',
+    'detail2','detail1','grouped1','classification1','summary1']);
+  assert.deepEqual(collected.counts,{summaryDefectiveUnits:1,nativeGroupedTotal:3,nativeOccurrences:2,uniquePcbas:1});
+  assert.deepEqual(collected.grids.detail.map(r=>r.productModel),['TEST-MODEL-A','TEST-MODEL-B']);
+});
+test('requires reviewed contracts before transport and releases its local mutex after interruption',async()=>{
+  let unlock,calls=0;
+  const abort=new AbortController();
+  const read=async(grade,params)=>{
+    calls++;
+    if (calls===1) await new Promise(resolve=>{unlock=resolve;});
+    return response(grade,params);
+  };
+  await assert.rejects(createProductionCollector(read,{...schema,detail:{approved:false}})(period),/pendente/);
+  assert.equal(calls,0);
+  const collect=createProductionCollector(read,schema);
+  const interrupted=collect(period,{signal:abort.signal});
+  await assert.rejects(collect(period),/andamento/);
+  abort.abort();
+  unlock();
+  await assert.rejects(interrupted,{name:'AbortError'});
+  assert.equal((await collect(period)).counts.nativeOccurrences,2);
+});
+test('probe reads only private grid configuration, excluding records, query values and session data',()=>{
+  const fake=Object.fromEntries(['grdListByConds','grdListByConds2','grdSum','grdListDetail'].map((itemId,i)=>[
+    itemId,{itemId,isVisible:()=>true,columns:[{text:'Line Id',dataIndex:'lineId'}],
+      getStore:()=>({pageSize:10,getRecords(){throw Error('do not read');},getProxy:()=>({
+        url:'/asymes/service/Read'+i+'.json?token=secret',paramsAsJson:true,extraParams:{lineId:'secret'},
+        actionMethods:{read:'POST'},reader:{root:'list',totalProperty:'total'}
+      })})}
+  ]));
+  globalThis.window={Ext:{ComponentManager:{all:{items:Object.values(fake)}}}};
+  globalThis.location=new URL('http://mes.example.test/asymes/home');
+  try {
+    const result=inspect3028();
+    assert.equal(result.grids.detail.path,'/asymes/service/Read3.json');
+    assert.deepEqual(result.grids.detail.filterNames,['lineId']);
+    assert.equal(result.grids.detail.lineField,'lineId');
+    assert.ok(!JSON.stringify(result).includes('secret'));
+  } finally {delete globalThis.window;delete globalThis.location;}
+});
+
+test('each reviewed HTTP grade has an independent endpoint and response envelope',async()=>{
+  const {createProductionReader}=await import('../overlay/production-http.mjs');
+  const origin='http://mes.example.test';
+  const approved=Object.fromEntries(grades.map(grade=>[grade,{approved:true,path:'/asymes/service/'+grade+'.json',
+    method:'POST',encoding:grade==='detail'?'form':'json',root:'items',total:'count',
+    pageParam:'page',startParam:'start',limitParam:'limit'}]));
+  const read=createProductionReader(approved,{origin,fetcher:async(url,options)=>{
+    assert.equal(url.origin,origin);
+    assert.equal(options.redirect,'error');
+    const grade=url.pathname.split('/').at(-1).replace('.json','');
+    const request=grade==='detail'?Object.fromEntries(options.body):JSON.parse(options.body);
+    const batch=response(grade,{start:Number(request.start),limit:Number(request.limit)});
+    return new Response(JSON.stringify({success:true,msgcode:'CMN-0000',items:batch.rows,count:batch.total}),
+      {headers:{'content-type':'text/plain'}});
+  }});
+  const received=await createProductionCollector(read,schema)(period);
+  assert.equal(received.grids.detail.length,2);
+  assert.throws(()=>createProductionReader({...approved,detail:{...approved.detail,path:'https://other.test/read.json'}},
+    {origin}),/não aprovado/);
+});
+
+test('reviewed nonpaginated grades accept absent total and retain divergent legitimate counts',async()=>{
+  const profile={...schema,classification:{...schema.classification,pagination:'single'},
+    grouped:{...schema.grouped,pagination:'single'}};
+  const detail=Array.from({length:175},(_,i)=>({lineId,lotId:'TEST-'+i,productModel:'MODEL-'+i%3}));
+  const read=async(grade,params)=>{
+    if(grade==='classification')return {request:params,total:null,rows:[{lineId,qty:16}]};
+    if(grade==='grouped')return {request:params,total:null,rows:[{qty:64},{qty:122}]};
+    if(grade==='detail')return {request:params,total:detail.length,rows:detail.slice(params.start,params.start+params.limit)};
+    return {request:params,total:1,rows:[{lineId,qty:5,totalDefectQty:91}]};
+  };
+  const receipt=await createProductionCollector(read,{...profile,detail:{...schema.detail,limit:20}})(period);
+  assert.equal(receipt.grids.summary[0].qty,5);
+  assert.equal(receipt.counts.nativeOccurrences,175);
+  assert.equal(receipt.counts.nativeGroupedTotal,186);
+  assert.equal(receipt.counts.summaryDefectiveUnits,91);
+  await assert.rejects(createProductionCollector(read,schema)(period),/resposta sem prova/);
+});
+
+test('3012 diagnosis skips throwing ExtJS proxies, resolves only the unique visible match',()=>{
+  const path='/asymes/service/RepairFixture.json';
+  const target={isVisible:()=>true,getStore:()=>({pageSize:100,proxy:{url:path,
+    actionMethods:{read:'POST'},reader:{root:'list',totalProperty:'total'}}})};
+  const incompatible={isVisible:()=>true,getStore:()=>({proxy:{getUrl(){throw Error('fixture');}}})};
+  globalThis.window={Ext:{ComponentManager:{all:{items:[incompatible,target]}}}};
+  globalThis.location=new URL('http://mes.example.test/asymes/home');
+  try{
+    const receipt=inspect3028(path);
+    assert.equal(receipt.grids.repairs.path,path);
+    assert.equal(receipt.grids.repairs.pageSize,100);
+    window.Ext.ComponentManager.all.items.push({...target});
+    assert.throws(()=>inspect3028(path),/Mais de uma grade/);
+  }finally{delete globalThis.window;delete globalThis.location;}
+});
+
+test('3028 proves total-free grades with a final empty page and requires stable rereads',async()=>{
+  const withProbe={...schema,classification:{approved:true,limit:2,lineField:null,pagination:'probe'},
+    grouped:{approved:true,limit:2,lineField:null,pagination:'probe'}};
+  const requests=[];
+  const rows={classification:[{qty:20},{qty:31},{qty:42}],grouped:[{qty:10},{qty:15}]};
+  const reader=async(grade,request)=>{
+    requests.push(grade+request.page);
+    if(rows[grade])return {request,total:null,rows:rows[grade].slice(request.start,request.start+request.limit)};
+    return response(grade,request);
+  };
+  const collected=await createProductionCollector(reader,withProbe)(period);
+  assert.equal(collected.grids.classification.length,3);
+  assert.equal(collected.counts.nativeGroupedTotal,25);
+  assert.equal(requests.filter(name=>name==='classification3').length,2);
+  assert.equal(requests.filter(name=>name==='grouped2').length,2);
+  let repeated=0;
+  await assert.rejects(createProductionCollector(async(grade,request)=>{
+    if(grade==='classification'){
+      repeated++;
+      return {request,total:null,rows:rows.classification.slice(0,2)};
+    }
+    return reader(grade,request);
+  },withProbe)(period),/repetiu uma página/);
+  assert.equal(repeated,2);
+});

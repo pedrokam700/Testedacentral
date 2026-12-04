@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Conector A-MES</title>
+<link rel="stylesheet" href="./config.css">
+<main>
+  <header>
+    <h1>Conector A-MES</h1>
+    <p id="connector-version"></p>
+  </header>
+  <section aria-labelledby="connection-heading">
+    <h2 id="connection-heading">Estado da conexão</h2>
+    <p id="connection" aria-live="polite">Verificando o posto…</p>
+    <dl>
+      <dt>Catálogo privado</dt><dd id="catalog-state">Verificando…</dd>
+      <dt>Permissão do Edge</dt><dd id="permission-state">Verificando…</dd>
+      <dt>Sessão MES</dt><dd id="session-state">Verificando…</dd>
+      <dt>Contrato assinado</dt><dd id="contract-state">Verificando…</dd>
+      <dt>Consultas autorizadas</dt><dd id="api-state">Verificando…</dd>
+    </dl>
+    <button type="button" id="open-mes" hidden>Abrir A-MES</button>
+  </section>
+  <p id="action-status" role="status"></p>
+  <details id="catalog-options">
+    <summary>Configurar catálogo e permissão</summary>
+    <label>Catálogo privado <input type="file" id="catalog" accept=".json,application/json"></label>
+    <button type="button" id="connect" disabled>Autorizar endereço</button>
+  </details>
+  <details id="contract-options">
+    <summary>Contratos assinados</summary>
+    <label id="fingerprint-label">Impressão digital da chave revisora <input id="fingerprint" maxlength="80" autocomplete="off" spellcheck="false"></label>
+    <label>Contrato assinado <input type="file" id="contracts" accept=".json,application/json"></label>
+    <button type="button" id="import" disabled>Importar contrato</button>
+    <button type="button" id="disable" hidden>Desativar contrato</button>
+  </details>
+  <details>
+    <summary>Diagnóstico técnico</summary>
+    <button id="inspect-3028" type="button">Salvar diagnóstico 3028</button>
+    <button id="inspect-3012" type="button">Salvar diagnóstico 3012</button>
+    <button id="traffic-start" type="button">Registrar metadados HTTP por 3 minutos</button>
+    <button id="traffic-finish" type="button">Salvar metadados HTTP</button>
+  </details>
+</main>
+<script type="module" src="config.mjs"></script>
+</html>
