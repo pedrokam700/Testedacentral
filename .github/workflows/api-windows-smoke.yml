@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 218c33f070ff4b99fe15b5eec9b7e4abf85bc162
+          ref: 2f449e6910f7d0bdc84b7428dc9eb47884fb9ec9
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -82,6 +82,29 @@ jobs:
             if (!$html.Contains('Central de Trabalho · edição API')) { throw 'HTML completo não servido' }
             $meta = Invoke-RestMethod "$http/central-api-runtime.json"
             if (!$meta.setup -or !$meta.scheduleAvailable -or $meta.schedule) { throw 'Estado inicial indevido' }
+            $routeScript = Join-Path $root 'network/ames-route.ps1'
+            $null = . $routeScript -LibraryOnly
+            $adapterId = [guid]::NewGuid()
+            $lines = @('    Name : Test adapter', "    GUID : $adapterId", '    SSID : approved-fixture')
+            $adapter = [pscustomobject]@{ InterfaceGuid=$adapterId; Status='Up'; ifIndex=42 }
+            if ((Resolve-AmesWlan $lines 'approved-fixture' @($adapter)).ifIndex -ne 42 -or
+                (Resolve-AmesWlan $lines 'different-wlan' @($adapter))) { throw 'Seleção de WLAN incorreta' }
+            if ((Resolve-AmesAction @{reachable=$true} $true $true) -ne 'reachable' -or
+                (Resolve-AmesAction @{reachable=$false} $true $true) -ne 'original-owner' -or
+                (Resolve-AmesAction @{reachable=$false;active=@(1);saved=@()} $true $false) -ne 'route-conflict' -or
+                (Resolve-AmesAction @{reachable=$false;active=@();saved=@(1)} $false $false) -ne 'unreachable') {
+              throw 'Política de diagnóstico ou coexistência incorreta'
+            }
+            function NetworkDefaults {
+              return @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' |
+                Sort-Object InterfaceIndex,NextHop | Select-Object InterfaceIndex,NextHop,RouteMetric) | ConvertTo-Json -Compress
+            }
+            $networkBefore = NetworkDefaults
+            $probe = Invoke-RestMethod "$http/configurar/rede" -Method Post -ContentType 'application/json' -Headers @{Origin=$http} -Body '{}' -TimeoutSec 15
+            if ($probe.status -ne 'not-configured' -or $probe.persistentRoute -or $probe.interface -ne 'unknown') { throw "Diagnóstico de rede do runner incorreto: $($probe.status)" }
+            if ((NetworkDefaults) -ne $networkBefore) { throw 'Diagnóstico alterou o gateway padrão' }
+            $deniedNetwork = Invoke-WebRequest "$http/configurar/rede" -Method Post -ContentType 'application/json' -Headers @{Origin='https://example.test'} -Body '{}' -SkipHttpErrorCheck
+            if ($deniedNetwork.StatusCode -ne 403) { throw 'Diagnóstico aceitou origem externa' }
             $setup = (Invoke-WebRequest "$http/configurar/" -TimeoutSec 5).Content
             if (!$setup.Contains('Salvar e gerar regras')) { throw 'Assistente indisponível' }
             $config = @{ projectId='laboratorio-api-ci'; authDomain='laboratorio-api-ci.firebaseapp.com';
@@ -119,7 +142,7 @@ jobs:
         with:
           name: Central-API-Windows-x64
           path: previous
-          run-id: 47171421548
+          run-id: 47315363861
           github-token: ${{ github.token }}
       - name: Atualizar pacote anterior e proteger processos alheios
         shell: pwsh
@@ -145,8 +168,8 @@ jobs:
           $oldDigest = 'e5dea8b8e240ddc5709c6e41c6c0f7ebabceffe01fc7dfef9f14782f2101f8d7'
           if ('${{ matrix.previous }}' -eq 'operational') {
             $zip = Join-Path $PWD 'previous/Central-API-Windows-x64.zip'
-            $oldRevision = '2c2ebb4*'
-            $oldDigest = 'd91bcf7a6dbf324da35e0d41fa913db24077c879d4782f1493663d22542676ef'
+            $oldRevision = '218c33f*'
+            $oldDigest = 'e4a8afdcd07c17fa227f781abe6935e87120d9e7fc55b29b80cc43ae4ed6c5e6'
           } else {
             Invoke-WebRequest 'https://raw.githubusercontent.com/pedrokam700/Testedacentral/8714d55fb7fb96a7ec114ef4861b43e0dfd41bf0/pacotes/Central-API-Windows-x64.zip' -OutFile $zip
           }
@@ -200,7 +223,7 @@ jobs:
             $legacy.Refresh()
             if (!$legacy.HasExited -or (Get-FileHash $config).Hash -ne $oldHash) { throw 'Serviço anterior ou configuração incorreta' }
             $ext = Get-Content -Raw (Join-Path $activeExtension 'manifest.json') | ConvertFrom-Json
-            if ($ext.version -ne '0.5.0' -or $owner.extensionVersion -ne $ext.version) { throw 'Conector não foi promovido na pasta registrada' }
+            if ($ext.version -ne '0.6.0' -or $owner.extensionVersion -ne $ext.version) { throw 'Conector não foi promovido na pasta registrada' }
             if ((Get-FileHash (Join-Path $oldExtension 'manifest.json')).Hash -ne $unmodified -or
                 (Get-FileHash $preferences).Hash -ne $preferencesHash -or (Get-FileHash $stateFile).Hash -ne $stateHash) {
               throw 'Alterou perfil, estado ou conector de outra pasta'
