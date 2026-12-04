@@ -1,13 +1,14 @@
 import {projectRepairs,repairClock,repairWindows} from './repairs.mjs';
 import {createTraceReader} from './trace.mjs';
 import {createSnInvestigator} from './sn-investigation.mjs';
-import {createProductionCollector} from './production-capture.mjs';
+import {createProductionCollector,productionScope} from './production-capture.mjs';
 import {readingPeriod} from '../data/reading-period.mjs';
 import {LINE_IDS} from '../data/contract.mjs';
 import {collectionScope} from '../data/agent-contract.mjs';
 import {readLocal} from './local-reads.mjs';
 
 const live=['queued','running','cancelling'];
+const gradeLabel={summary:'Resumo',classification:'Classificação',grouped:'Agrupamento',detail:'Detalhamento'};
 const time=()=>new Date().toISOString();
 const exactSn=v=>typeof v==='string' && v.trim() && v.trim().length<=128 && !/[\x00-\x1f\x7f]/.test(v);
 
@@ -33,17 +34,25 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
   };
   async function configuredProduction(signal){
     const cap=await inspect({signal});
+    if(cap.configured===false)throw Error('O conector não encontrou o catálogo neste perfil do Edge.');
+    if(cap.permission===false)throw Error('O Edge não concedeu ao conector acesso à aba do A-MES.');
     if(!cap.production)throw Error('Ative somente após revisar os contratos das quatro grades da 3028.');
     return cap.production;
   }
   async function productionRequest(body){
+    if(!locks?.request)throw Error('Fila local da 3028 indisponível nesta aba. Abra a Central API no Edge dedicado.');
     const lines=[...new Set(body.lines || [])];
     if(!lines.length || lines.some(line=>!LINE_IDS.includes(line)))throw Error('Selecione linhas válidas.');
     if(!['today','previous_day','custom'].includes(body.preset))throw Error('Modo 3028 indisponível.');
-    await configuredProduction(session.signal);
+    const config=await db.localGet('setting','config')||{};
     const period=body.preset==='custom'
       ? readingPeriod('custom',{start:body.start_at,end:body.end_at})
-      : readingPeriod(body.preset==='today'?'today':'previous',{now:clock()});
+      : readingPeriod(body.preset==='today'?'today':'previous',{now:clock(),config});
+    if(body.preset!=='custom'&&(body.start_at!==undefined||body.end_at!==undefined)&&
+        (period.start!==body.start_at||period.end!==body.end_at))
+      throw Error('O período selecionado mudou. Atualize a leitura antes de tentar a coleta novamente.');
+    productionScope({line:lines[0],start:period.start,end:period.end,mode:body.preset});
+    await configuredProduction(session.signal);
     return {lines,start:period.start,end:period.end,mode:body.preset};
   }
   async function historicalRepairs(job,line,defects,links,{checkpoint,signal}){
@@ -225,13 +234,19 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       return query('grid-3028',{grade,params},options);
     },schema);
     const line_errors={};
-    for(const line of job.scope.lines){
+    for(const [lineIndex,line] of job.scope.lines.entries()){
       if(saved[line])continue;
       await guard();
       try {
         const period={...job.scope,line};
-        const capture=await collect(period,{signal});
+        const percentage=step=>Math.floor((lineIndex+step/9)*100/job.scope.lines.length);
+        const capture=await collect(period,{signal,progress:async({grade,page,step,total,phase})=>{
+          const detail=`${phase==='reading'?'Lendo':'Reverificando'} ${gradeLabel[grade]} · página ${page}${total?`/${total}`:''}`;
+          await change(id,{stage:'3028',message:`${line} · ${detail}`,progress:percentage(step),
+            stage_progress:{3028:{line,current:page,total,detail,line_percent:Math.floor(step*100/9)}}});
+        }});
         await guard();
+        await change(id,{stage:'persisting',message:`${line} · Gravando a revisão comprovada na base local.`,progress:percentage(8)});
         const {receipt}=await db.saveProduction(capture,period,{jobId:id});
         saved=receipt.snapshot_ids;
         validations=receipt.validations;
@@ -261,7 +276,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       const signal=AbortSignal.any([session.signal,active.cancel.signal]);
       try {
         const {result,failed}=await execute(claimed,signal);
-        const patch=failed?{status:'error',stage:'partial',message:'Há linhas pendentes.'}:
+        const patch=failed?{status:'error',stage:'partial',message:'Há linhas pendentes.',error:Object.values(result.line_errors).join(' · ')}:
           {status:'done',stage:'done',message:'Consulta local concluída.',progress:100};
         await db.localUpdate('job',job.id,current=>({...current,
           ...(current.status==='cancelling'?{status:'cancelled',stage:'cancelled'}:patch),

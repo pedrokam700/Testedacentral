@@ -213,7 +213,7 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
             const validations=[...(job.result?.validations||[]).filter(row=>row.line!==line),{
               line,ok:true,summary_quantity:data.summary.quantity,summary_defective_units:capture.counts.summaryDefectiveUnits,
               native_grouped_total:capture.counts.nativeGroupedTotal,native_detail_occurrences:capture.counts.nativeOccurrences,
-              unique_pcbas:capture.counts.uniquePcbas
+              unique_pcbas:capture.counts.uniquePcbas,grid_pages:capture.gridPages
             }];
             const completed=Object.keys(snapshot_ids).length;
             const receipt={snapshot_ids,validations,start_at:period.start,end_at:period.end};

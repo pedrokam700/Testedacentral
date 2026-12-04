@@ -127,7 +127,57 @@ try {
   await replace('app.js', /users = \[\];\n        mesIntegration\?\.stop\(\);/,
     'users = [];\n        aiPilot.conversation=[];aiPilot.conversationId=null;aiPilot.context="";aiPilot.lastResult=null;\n        mesIntegration?.stop();');
   await replace('ames/agent-client.mjs', /if\(!response\.ok\)throw new Error\(`Agente: HTTP \$\{response\.status\}\x60\);/,
-    "if(!response.ok){const problem=await response.json().catch(()=>null);throw Error(problem?.error||'Central API · HTTP '+response.status);}");
+    "if(!response.ok){const problem=await response.json().catch(()=>null);throw Object.assign(Error(problem?.error||'Central API · HTTP '+response.status),{httpStatus:response.status});}");
+  await replace('ames/agent-client.mjs', /\{preset:type,lines:scope\.lines,performance:scope\.performance\}/,
+    '{preset:type,lines:scope.lines,performance:scope.performance,start_at:value.start_at,end_at:value.end_at}');
+  await replace('ames/agent-client.mjs', /if\(type==='deep'\)publish\(\{submitting:true,error:''\}\);\n      let job;try\{job=await request\(path,body\);if\(!job\?\.id\)throw Error\('O agente não retornou um job\.'\);\}finally\{if\(type==='deep'\)publish\(\{submitting:false\}\);\}/,
+    `const production=path==='/runs';
+      if(type==='deep')publish({submitting:true,error:''});
+      if(production)publish({collectionSubmission:true});
+      let job;
+      try{job=await request(path,body);if(!job?.id)throw Error('O agente não retornou um job.');}
+      catch(error){if(error.httpStatus>=400&&error.httpStatus<500)pendingSubmission=null;throw error;}
+      finally{
+        if(type==='deep')publish({submitting:false});
+        if(production)publish({collectionSubmission:false});
+      }`);
+  await replace('ames/agent-client.mjs', /scope:\{trace_mode:value\.trace_mode,include_3012:type==='deep'\?body\.include_3012:undefined,/,
+    "progress:job.progress,scope:{...job.scope,trace_mode:value.trace_mode,include_3012:type==='deep'?body.include_3012:undefined,");
+  await replace('ames/agent-client.mjs', /await refresh\(\);\n    \},options\),\n    refresh:/,
+    `await refresh();
+      const collections=(await request('/jobs')).jobs.filter(job=>job.kind==='analysis');
+      const lastCollection=collections.find(job=>['queued','running','cancelling'].includes(job.status))||collections[0];
+      if(lastCollection){
+        publish({job:lastCollection});
+        unschedule(timer);
+        const token=generation;
+        timer=schedule(()=>poll(lastCollection.id,token),850);
+      }
+    },options),
+    refresh:`);
+  await replace('ames/collection-status.mjs', /  if\(state\.submitting\)/,
+    "  if(state.collectionSubmission)return error+'<p role=\"status\">Coleta 3028 iniciada · verificando o conector e enviando para a fila.</p>';\n  if(state.submitting)");
+  await replace('ames/collection-status.mjs', /esc\(job\.message\|\|job\.error\|\|t\('Falha sem diagnóstico disponível'/,
+    "esc(job.error||job.message||t('Falha sem diagnóstico disponível'");
+  await replace('ames/console-legacy-parity.mjs', /^import /,
+    "import {createMonitorCollection,paintMonitorCollection} from './api-migration/monitor-collection.mjs';\nimport ");
+  await replace('ames/console-legacy-parity.mjs', /let line=store\.preferredLine\?\.\(\)\|\|LINE_IDS\[0\],last='',latestPreview=null;/,
+    "$&\n  const paintCollection=()=>paintMonitorCollection(root,store.agent());\n  const collectProduction=createMonitorCollection(store,client,paintCollection);");
+  await replace('ames/console-legacy-parity.mjs', /if\(key===last\)\{latestPreview\?\.render\(\);return;\}/,
+    'if(key===last){latestPreview?.render();paintCollection();return;}');
+  await replace('ames/console-legacy-parity.mjs', /Atualizar esta linha<\/button><\/div><\/section>/,
+    'Atualizar esta linha</button></div><p class="mes-context" data-api-3028-feedback role="status" aria-live="polite"></p><progress aria-label="Progresso das etapas 3028" max="100" data-api-3028-progress hidden></progress></section>');
+  await replace('ames/console-legacy-parity.mjs', /        await client\.collect\('custom',customPeriodCaptureScope\([\s\S]+?await periodController\.select\('custom',\{start,end\}\);/,
+    "        await collectProduction([line],{mode:'custom',start,end},()=>periodController.select('custom',{start,end}));");
+  await replace('ames/console-legacy-parity.mjs', /    if\(store\.readingPeriod\?\.\(\)\?\.mode!=='today'\)for\(const b of root\.querySelectorAll\('\[data-line-one\],\[data-line-all\]'\)\)b\.disabled=true;/,
+    `    if(read.snapshot?.canonical?.api_3028?.grids?.summary?.length>1&&metric(model,'fpy')===null){
+      const reason=document.createElement('small');
+      reason.textContent=en?'Consolidated FPY unavailable without a verified numerator and denominator.':'FPY consolidado sem numerador e denominador comprovados.';
+      root.querySelector('[data-monitor-provenance]')?.after(reason);
+    }
+    paintCollection();`);
+  await replace('ames/console-legacy-parity.mjs', /    root\.querySelector\('\[data-line-one\]'\)[^\n]+\n    root\.querySelector\('\[data-line-all\]'\)[^\n]+/,
+    "    root.querySelector('[data-line-one]')?.addEventListener('click',()=>void collectProduction([line]));\n    root.querySelector('[data-line-all]')?.addEventListener('click',()=>void collectProduction([...LINE_IDS]));");
   await replace('ames/console-sn-offline-fastlane.mjs', /^import /,
     "import {localRequest} from './api-migration/local-client.mjs';\nimport ");
   await replace('ames/console-sn-offline-fastlane.mjs', /await fetch\(AGENT_URL/,
@@ -158,7 +208,7 @@ try {
   await replace('ames/agent-client.mjs', /const canOpenOfficial=.*;\n  const canPairFromOfficial=.*;/,
     'const canOpenOfficial=()=>false;\n  const canPairFromOfficial=()=>false;');
   // Keep the existing offline shell and notifications on the separate origin.
-  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','qualification','network-state','network-view','storage','production-proof','process-context','production-capture','project-production','production-http','connector','jobs','sn-investigation','mounting-3074','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
+  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','qualification','network-state','network-view','storage','production-proof','process-context','production-capture','project-production','production-http','connector','jobs','monitor-collection','sn-investigation','mounting-3074','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
   const cacheVersion = createHash('sha256').update(baseline.sha).update(await readFile(new URL(import.meta.url)));
   for (const file of workerFiles) cacheVersion.update(await readFile(join(here,'overlay',file+'.mjs')));
   await replace('sw.js', /^const CACHE_REVISION=[^;]+;/m,

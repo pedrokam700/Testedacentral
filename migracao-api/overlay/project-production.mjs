@@ -86,7 +86,15 @@ export async function projectProductionCapture(capture, {sourceId,snapshotId,rev
   for(const [signature,entries] of previous)if(!current.has(signature)){
     for(const entry of entries)updated.push({...entry,present:false});
   }
-  const metric=capture.grids.summary.length===1 ? capture.grids.summary[0] : {};
+  const summary=capture.grids.summary;
+  const metric=summary.length===1?summary[0]:{};
+  let quantity=nonnegative(metric.qty);
+  if(summary.length>1){
+    const products=summary.map(row=>clean(row.productModel||row.prodModel));
+    const quantities=summary.map(row=>nonnegative(row.qty));
+    if(products.every(Boolean)&&new Set(products.map(productKey)).size===summary.length&&quantities.every(n=>n!==null))
+      quantity=nonnegative(quantities.reduce((sum,n)=>sum+n,0));
+  }
   const datasets=Object.fromEntries(DATASETS.map(name=>[name,name==='defects'?defects:[]]));
   const coverage=Object.fromEntries(DATASETS.map(name=>[name,{
     transport_complete:true,stored_total:datasets[name].length,source_complete:name==='defects',
@@ -95,12 +103,13 @@ export async function projectProductionCapture(capture, {sourceId,snapshotId,rev
   const periodIdentity={mode:period.mode,start_at:period.start,end_at:period.end};
   const content_hash=await digest({scope:periodIdentity,grids:Object.fromEntries(
     Object.entries(capture.grids).map(([name,rows])=>[name,rows.map(encode).sort()])),
+    ...(summary.length>1&&quantity!==null?{summary_quantity:quantity}:{}),
     keys:updated.map(({key,present})=>[key,present]).sort()});
   const payload={
     schema:CANONICAL_SCHEMA,schema_version:2,projection_version:'api-3028-lab-v1',source_id:sourceId,
     snapshot_id:key,snapshot_revision:revision,line_id:line,collected_at:collectedAt,content_hash,
     source_view:'3028',summary:{line,snapshot_id:key,collected_at:collectedAt,period:periodIdentity,
-      quantity:nonnegative(metric.qty),fpy:percent(metric.fpy),check_fpy:percent(metric.checkFpy),defect_rows:defects.length},
+      quantity,fpy:percent(metric.fpy),check_fpy:percent(metric.checkFpy),defect_rows:defects.length},
     datasets,coverage,source_coverage:{3028:{status:'observed_partial',stored_rows:defects.length,
       scope:'native_line_period_grids',transport_complete:true,source_complete:true,population_complete:true,
       proof:'api_four_grid_recheck'}},
