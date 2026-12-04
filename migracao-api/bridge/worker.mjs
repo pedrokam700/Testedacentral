@@ -2,16 +2,16 @@ import {inspect3028} from './inspect-3028.mjs';
 import {operations,gridNames} from './allowed.mjs';
 import {verifyContracts} from './contracts.mjs';
 import {nativeTraffic} from './native-traffic.mjs';
-import {hostPattern,inspectMesSession,mesTabs,readyMesTab} from './mes-session.mjs';
+import {hostPattern,inspectMesSession,mesTabs,sendMesQuery,withMesTab} from './mes-session.mjs';
 
 const central='http://127.0.0.1:8876/Central-de-Controle-/';
 const settings=chrome.runtime.getURL('config.html');
 let busy=false;
 
-async function mesTab(profile,windowId,background) {
+async function withBrowserMesTab(profile,windowId,background,run) {
   if (!profile) throw Error('Configure o catálogo privado no conector API.');
   if(!await hasPermission(profile))throw Error('O Edge não concedeu acesso à origem configurada do A-MES.');
-  return readyMesTab(chrome,profile,windowId,{activate:!background});
+  return withMesTab(chrome,profile,windowId,run,{activate:!background});
 }
 
 const hasPermission=profile=>chrome.permissions.contains({origins:[hostPattern(profile)]});
@@ -95,49 +95,48 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         return {ok:true};
       }
       if(proof && message.operation==='native-summary'){
-        const tab=await mesTab(profile,sender.tab.windowId,false);
-        const status={production:!!native3028,repairs:!!native3012};
-        for(const [kind,key,stored,repairPath] of [
-          ['production','native3028',native3028,null],['repairs','native3012',native3012,profile?.paths?.repairs]
-        ]){
-          if(stored || kind==='repairs'&&!repairPath)continue;
-          const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
-            func:inspect3028,args:[repairPath?'/asymes'+repairPath:null,true,true]});
-          if(execution?.result?.grids){
-            await chrome.storage.local.set({[key]:execution.result});
-            status[kind]=true;
+        return await withBrowserMesTab(profile,sender.tab.windowId,false,async tab=>{
+          const status={production:!!native3028,repairs:!!native3012};
+          for(const [kind,key,stored,repairPath] of [
+            ['production','native3028',native3028,null],['repairs','native3012',native3012,profile?.paths?.repairs]
+          ]){
+            if(stored || kind==='repairs'&&!repairPath)continue;
+            const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
+              func:inspect3028,args:[repairPath?'/asymes'+repairPath:null,true,true]});
+            if(execution?.result?.grids){
+              await chrome.storage.local.set({[key]:execution.result});
+              status[kind]=true;
+            }
           }
-        }
-        return status;
+          return status;
+        });
       }
       if (proof && !operations.includes(message.operation) && message.operation!=='grid-3028' && !(message.operation==='repairs' && approval?.repairs)) throw Error('Consulta não autorizada.');
       if ((proof||background) && message.operation==='grid-3028' &&
           (!approval?.production || !gridNames.includes(message.filters?.grade))) throw Error('Contratos integrais da 3028 pendentes.');
-      const tab=await mesTab(profile,inspect||traffic?message.windowId:sender.tab.windowId,background);
-      if(traffic){
-        const paths=[...Object.values(native3028?.grids||{}).map(grid=>grid.path),
-          ...(profile?.paths?.repairs?['/asymes'+profile.paths.repairs]:[])];
-        const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
-          func:nativeTraffic,args:[message.action,paths]});
-        if(!execution?.result)throw Error('Nenhuma captura HTTP nesta aba do MES.');
-        return execution.result;
-      }
-      if(inspect) {
-        const repairPath=message.view==='3012' && profile?.paths?.repairs;
-        if(message.view==='3012' && !repairPath)throw Error('Reimporte o catálogo privado nesta edição.');
-        const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
-          func:inspect3028,args:[repairPath?'/asymes'+repairPath:null,true]});
-        if(!execution?.result) throw Error('A configuração da consulta não está disponível.');
-        if(execution.result.error)throw Error(execution.result.error);
-        await chrome.storage.local.set({[message.view==='3028'?'native3028':'native3012']:execution.result});
-        return {receipt:execution.result};
-      }
-      try {
-        const result=await chrome.tabs.sendMessage(tab.id,{type:'query-mes',operation:message.operation,
-          filters:message.filters,reviewed:message.operation==='grid-3028'?approval.production.routes:message.operation==='repairs'?approval.repairs:null},{frameId:0});
-        if(result===undefined)throw Error('Resposta ausente');
-        return result;
-      } catch { throw Object.assign(Error('A comunicação com o A-MES foi interrompida durante a leitura. Execute novamente somente após conferir a sessão.'),{code:'mes-interrupted'}); }
+      const windowId=inspect||traffic?message.windowId:sender.tab.windowId;
+      return await withBrowserMesTab(profile,windowId,background,async tab=>{
+        if(traffic){
+          const paths=[...Object.values(native3028?.grids||{}).map(grid=>grid.path),
+            ...(profile?.paths?.repairs?['/asymes'+profile.paths.repairs]:[])];
+          const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
+            func:nativeTraffic,args:[message.action,paths]});
+          if(!execution?.result)throw Error('Nenhuma captura HTTP nesta aba do MES.');
+          return execution.result;
+        }
+        if(inspect) {
+          const repairPath=message.view==='3012' && profile?.paths?.repairs;
+          if(message.view==='3012' && !repairPath)throw Error('Reimporte o catálogo privado nesta edição.');
+          const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
+            func:inspect3028,args:[repairPath?'/asymes'+repairPath:null,true]});
+          if(!execution?.result) throw Error('A configuração da consulta não está disponível.');
+          if(execution.result.error)throw Error(execution.result.error);
+          await chrome.storage.local.set({[message.view==='3028'?'native3028':'native3012']:execution.result});
+          return {receipt:execution.result};
+        }
+        return sendMesQuery(chrome,tab,{type:'query-mes',operation:message.operation,
+          filters:message.filters,reviewed:message.operation==='grid-3028'?approval.production.routes:message.operation==='repairs'?approval.repairs:null});
+      });
     } finally {if(!passive)busy=false;}
   }
   read().then(respond,error=>respond({error:error.message,code:error.code}));

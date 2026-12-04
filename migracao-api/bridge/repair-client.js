@@ -15,11 +15,11 @@ function repairWireClock(value){
   return fields.year+fields.month+fields.day+fields.hour+fields.minute+fields.second;
 }
 
-async function repairResponse(url,options,compact){
+async function repairResponse(url,options,compact,fetcher){
   for(let attempt=0;attempt<2;attempt++){
     if(compact)url.searchParams.set('_dc',String(Date.now()));
     let response;
-    try { response=await fetch(url,options); }
+    try { response=await fetcher(url,options); }
     catch(error){
       if(options.signal.aborted)throw error;
       if(error.name!=='TypeError')throw error;
@@ -31,7 +31,7 @@ async function repairResponse(url,options,compact){
   }
 }
 
-async function readRepairs(profile,contract,scope){
+async function readRepairs(profile,contract,scope,{fetcher=fetch}={}){
   const field=value=>typeof value==='string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(value);
   const path=profile.paths.repairs;
   const fields=contract?.fields;
@@ -80,7 +80,7 @@ async function readRepairs(profile,contract,scope){
     if(contract.encoding==='query')url.search=query;
     else if(contract.encoding==='form')options.body=query;
     else {options.body=JSON.stringify(body);options.headers['Content-Type']='application/json; charset=UTF-8';}
-    const response=await repairResponse(url,options,compact);
+    const response=await repairResponse(url,options,compact,fetcher);
     if(response.status===401||response.status===403)throw Error('3012 · sessão MES ou permissão indisponível.');
     if(!response.ok)throw Error('3012 · HTTP '+response.status+'.');
     const result=await response.json().catch(()=>null);

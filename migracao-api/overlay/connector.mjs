@@ -16,7 +16,7 @@ export function browserQuery(operation,filters,{signal}={}) {
       if(!data || data.error)return finish(Object.assign(Error(data?.error || 'Resposta do conector ausente.'),{code:data?.code}));
       finish(null,data);
     };
-    const timer=setTimeout(()=>finish(Error('O conector API não respondeu a tempo. Confira a aba do A-MES.')),42000);
+    const timer=setTimeout(()=>finish(Error('O conector API não respondeu a tempo. Confira a aba do A-MES.')),47000);
     addEventListener('message',receive);
     signal?.addEventListener('abort',cancel,{once:true});
     window.postMessage({channel:'central-api-read',id,operation,filters},location.origin);
