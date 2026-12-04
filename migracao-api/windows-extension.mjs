@@ -5,7 +5,8 @@ import {basename,isAbsolute,join,relative,resolve,sep} from 'node:path';
 const profileName=/^(?:Default|Profile [1-9][0-9]*)$/;
 const extensionId=/^[a-p]{32}$/;
 const extensionName='Central de Trabalho · Conector API experimental';
-const version=/^0\.[2-9]\.0$/;
+const supportedVersion=value=>typeof value==='string'&&/^0\.[2-9]\.(?:0|[1-9]\d{0,4})$/.test(value)&&
+  Number(value.split('.')[2])<=65535;
 const json=async file=>JSON.parse(await readFile(file,'utf8'));
 const same=(left,right)=>left.toLowerCase()===right.toLowerCase();
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -34,7 +35,7 @@ export async function findEdgeExtension(userData){
         }
         const manifest=await json(join(directory,'manifest.json')).catch(()=>null);
         if(manifest?.name!==extensionName && !expected)continue;
-        if(manifest?.name!==extensionName || manifest.manifest_version!==3 || !version.test(manifest.version))
+        if(manifest?.name!==extensionName || manifest.manifest_version!==3 || !supportedVersion(manifest.version))
           throw Error('A pasta registrada para o conector contém arquivos inesperados.');
         const key=JSON.stringify([profile.name,id,directory.toLowerCase()]);
         candidates.set(key,{id,directory,profile:profile.name,version:manifest.version});
@@ -53,7 +54,7 @@ export async function validatePackageExtension(packageDirectory,build){
   if(!/^[a-f0-9]{40}$/.test(build?.apiRevision||'') || build.workingCopyModified!==false ||
       build.edition!=='API' || build.mesPublication!==false ||
       manifest?.build?.apiRevision!==build.apiRevision || manifest.build.extensionVersion!==build.extensionVersion ||
-      connector.version!==build.extensionVersion || connector.name!==extensionName || !version.test(connector.version))
+      connector.version!==build.extensionVersion || connector.name!==extensionName || !supportedVersion(connector.version))
     throw Error('Identidade do pacote de atualização inválida.');
   const paths=new Set();
   for(const record of manifest.files){
@@ -81,7 +82,7 @@ export async function refreshExtension(directory,incoming){
   if(!same(directory,await realpath(directory)))throw Error('A pasta do conector precisa ser física.');
   const installed=await json(join(directory,'manifest.json'));
   if(installed.name!==incoming.manifest.name || installed.manifest_version!==3 ||
-     !version.test(installed.version) || installed.key!==incoming.manifest.key)
+     !supportedVersion(installed.version) || installed.key!==incoming.manifest.key)
     throw Error('Identidade da extensão anterior incompatível.');
   if(installed.version.localeCompare(incoming.manifest.version,undefined,{numeric:true})>0)
     throw Error('O conector em uso é de uma versão mais recente.');

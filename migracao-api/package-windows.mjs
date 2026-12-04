@@ -1,9 +1,10 @@
-import {cp,mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readdir,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
+import {validatePackageExtension} from './windows-extension.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
 const runtime=resolve(process.argv[2]);
@@ -15,7 +16,7 @@ const expectedRuntime='1a86b01b32f129527aaf4226c334a8f75a0d318fd021c9f05112f3b8b
 const binary=await readFile(join(runtime,'node.exe'));
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 if(sha(binary)!==expectedRuntime)throw Error('O Node Windows não corresponde ao SHA oficial.');
-const stage=await mkdtemp(join(tmpdir(),'central-api-win-'));
+const stage=await mkdtemp(join(await realpath(tmpdir()),'central-api-win-'));
 async function files(path=''){
   const list=[];
   for(const entry of await readdir(join(stage,path),{withFileTypes:true})){
@@ -47,6 +48,7 @@ try {
     manifest.push({name,bytes:bytes.length,sha256:sha(bytes)});
   }
   await writeFile(join(stage,'MANIFEST.json'),JSON.stringify({build,runtime:'Node.js v24.23.0 win-x64',files:manifest},null,2));
+  await validatePackageExtension(stage,build);
   await rm(archive,{force:true});
   if(process.platform==='win32'){
     const entries=(await readdir(stage)).sort();

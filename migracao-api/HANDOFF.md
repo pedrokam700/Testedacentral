@@ -277,3 +277,9 @@ Na revisão 031d86e, a observação do posto confirmou a Linha 1 encerrada no Re
 O conector 0.6.1 separa as leituras de capacidade da exclusão mútua do A-MES. A homologação usa a mesma trava de fila da coleta para evitar concorrência no mesmo perfil. O worker identifica uma única guia inicial na janela autorizada, tenta retomar a guia suspensa na operação explícita, verifica o receptor e recupera o script empacotado somente com a permissão existente. Login, guia duplicada, concorrência e perda de comunicação têm mensagens distintas. A resposta 3028 inválida agora identifica o tipo dos campos do envelope, sem expor valores. A regra de completude assinada permanece estrita.
 
 Passaram 27 testes unitários, a regressão do Monitoramento e o ensaio Manifest V3 em perfil isolado, que verificou a recuperação do receptor após navegação e a recusa de login expirado. O caso de descarte está coberto no teste de componente. O Chromium de laboratório encerrou sua instância ao tentar induzir descarte pela API de teste, então a retomada física segue para o Edge do posto. A revisão ainda depende de atualização e homologação real.
+
+### Checkpoint do posto Windows · 04/12/2026 · validação do atualizador
+
+O primeiro pacote com o conector 0.6.1 passou pelos testes do coletor e teve a integridade do ZIP confirmada. O atualizador recusou esse pacote na validação inicial e o serviço do posto permaneceu em 031d86e. A regra do Windows só reconhecia versões do conector com o terceiro componente igual a zero.
+
+A descoberta do conector, a validação do pacote e a atualização agora usam a mesma regra, com os limites numéricos do manifesto. O empacotador valida a extensão com a regra do atualizador antes de gerar o ZIP. O teste de atualização passou de 0.6.0 para 0.6.1 preservando o ID e o estado do perfil. A rejeição de manifesto com zeros à esquerda e de versões anteriores continua coberta. O próximo pacote será recompilado e validado antes da instalação no posto.
