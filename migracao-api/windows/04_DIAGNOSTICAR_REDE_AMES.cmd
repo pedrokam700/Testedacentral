@@ -1,5 +1,5 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-powershell.exe -NoProfile -NonInteractive -File "%~dp0network\ames-route.ps1"
+"%~dp0runtime\node.exe" "%~dp0windows-network.mjs"
 pause
