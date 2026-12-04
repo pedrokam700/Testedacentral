@@ -25,6 +25,7 @@ const remote=path=>fetch(origin+path,{redirect:'error',signal:AbortSignal.timeou
 const listenerScript=`
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 $ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
 $port=@(Get-NetTCPConnection -State Listen -LocalPort 8876 -ErrorAction SilentlyContinue)
 if($port.Count -eq 0){'null';exit}
 if($port.Count -ne 1 -or $port[0].LocalAddress -ne '127.0.0.1'){throw 'Ocupação de porta sem identidade exclusiva.'}

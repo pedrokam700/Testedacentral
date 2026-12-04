@@ -28,11 +28,12 @@ async function files(path=''){
 }
 try {
   await cp(output,join(stage,'dist'),{recursive:true});
-  for(const name of ['serve.mjs','firebase-setup.mjs','windows-runtime.mjs','windows-extension.mjs','windows-task.mjs','scheduled.mjs','update-runtime.mjs',
+  for(const name of ['serve.mjs','firebase-setup.mjs','windows-runtime.mjs','windows-network.mjs','windows-extension.mjs','windows-task.mjs','scheduled.mjs','update-runtime.mjs',
     'README.md','HOMOLOGACAO.md','HANDOFF.md','CONTRATOS.md','EQUIVALENCIA.md','ADR-001.md'])
     await cp(join(here,name),join(stage,name));
   for(const entry of await readdir(join(here,'windows')))
     await cp(join(here,'windows',entry),join(stage,entry));
+  await cp(join(here,'network'),join(stage,'network'),{recursive:true});
   await mkdir(join(stage,'runtime'));
   await cp(join(runtime,'LICENSE'),join(stage,'runtime','LICENSE-Node.txt'));
   await writeFile(join(stage,'runtime','node.exe'),binary);
@@ -40,7 +41,7 @@ try {
   const manifest=[];
   for(const name of names){
     const bytes=await readFile(join(stage,name));
-    if(/\.(?:m?js|html|json|css)$/i.test(name) &&
+    if(/\.(?:m?js|html|json|css|ps1|cmd)$/i.test(name) &&
        /(?:172\.(?:1[6-9]|2\d|3[01])\.[\d.]+|AIzaSy[A-Za-z0-9_-]{10,})/.test(bytes.toString('utf8')))
       throw Error('Endereço interno ou chave encontrada no pacote: '+name);
     manifest.push({name,bytes:bytes.length,sha256:sha(bytes)});

@@ -157,7 +157,7 @@ try {
   await replace('ames/agent-client.mjs', /const canOpenOfficial=.*;\n  const canPairFromOfficial=.*;/,
     'const canOpenOfficial=()=>false;\n  const canPairFromOfficial=()=>false;');
   // Keep the existing offline shell and notifications on the separate origin.
-  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','qualification','storage','production-proof','process-context','production-capture','project-production','production-http','connector','jobs','sn-investigation','mounting-3074','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
+  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','qualification','network-state','network-view','storage','production-proof','process-context','production-capture','project-production','production-http','connector','jobs','sn-investigation','mounting-3074','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
   const cacheVersion = createHash('sha256').update(baseline.sha).update(await readFile(new URL(import.meta.url)));
   for (const file of workerFiles) cacheVersion.update(await readFile(join(here,'overlay',file+'.mjs')));
   await replace('sw.js', /^const CACHE_REVISION=[^;]+;/m,
@@ -183,10 +183,32 @@ try {
     const source=await readFile(file,'utf8');
     await writeFile(file,source.replaceAll(retiredHost,'host MES configurado'));
   }
+  await replace('ames/console-view.mjs', /from '\.\/console-network-fastlane\.mjs'/, "from './api-migration/network-view.mjs'");
   await replace('ames/console-view.mjs', /const LOCAL_CENTRAL_HREF = .*;/, "const LOCAL_CENTRAL_HREF = './';");
   await replace('ames/console-view.mjs', /preparation=createPreparationView\([^;]+;preparation.render\(\);/,
     "preparation=null;root.querySelector('[data-console-setup]')?.remove();");
-  await replace('ames/console-base-view.mjs', /Base local \/ SQLite/, 'Base local / IndexedDB');
+  await replace('ames/console-view.mjs', /A-MES · motor local/, 'A-MES · edição API');
+  await replace('ames/console-view.mjs', /MES e banco ficam no notebook\. O Console usa o mesmo agente local, SQLite e estado da Central\./,
+    'O conector usa a sessão do A-MES no Edge. O histórico desta edição fica no IndexedDB do posto.');
+  await replace('ames/console-view.mjs', /Coleta local disponível; envio para a equipe ainda não confirmado\. Confira a sincronização abaixo\./,
+    'Coleta disponível na base local desta edição.');
+  await replace('ames/console-view.mjs', /O histórico pode estar somente no SQLite deste computador ou na base compartilhada\./,
+    'O histórico desta edição é consultado na base local do posto.');
+  for(const name of ['console-base-view','console-reading-period','console-saved-sn-history','console-data-health','console-monitor-runtime',
+    'console-i18n','console-i18n-extra','console-sn-offline-fastlane','console-sn-repair-evidence','evidence-view','automation-view',
+    'console-base-catalog','console-knowledge-architecture','console-source-capture-history','reading-period-controller','onboarding-view']){
+    const file=join(app,'ames',name+'.mjs');
+    const text=await readFile(file,'utf8');
+    await writeFile(file,text.replaceAll('SQLite','IndexedDB'));
+  }
+  await replace('ames/console-monitor-runtime.mjs', /O navegador é apenas a interface\./, 'O Edge executa o conector e mantém a base local.');
+  await replace('ames/console-monitor-runtime.mjs', /Chrome A-MES/, 'Edge A-MES');
+  await replace('ames/console-monitor-runtime.mjs', /\['Motor A-MES',.*\n    \['Chrome \/ CDP',.*\n    \['Rede A-MES',.*\n/, '');
+  await replace('ames/console-monitor-runtime.mjs', /core\.slice\(0,7\).every/, "core.filter(([label])=>label!=='3022 em lote').every");
+  await replace('ames/console-monitor-runtime.mjs', /<span>Rede A-MES<\/span>.*?<span>Snapshots<\/span>/, '<span>Snapshots</span>');
+  await replace('ames/console-monitor-runtime.mjs', /<span>Motor<\/span>.*?<span>3022 automático<\/span>/, '<span>3022 automático</span>');
+  await replace('ames/console-data-health.mjs', /    \['engine',.*\n    \['python',.*\n/, "    ['sqlite','IndexedDB'],['process','3022']\n");
+
   await replace('ames/console-base-view.mjs', /paginação do agente/, 'paginação local');
   await replace('ames/console-base-view.mjs', /agent-side paging/, 'local pagination');
   await replace('ames/console-view.mjs', /Agente local conectado\$\{a\.agent_build/,

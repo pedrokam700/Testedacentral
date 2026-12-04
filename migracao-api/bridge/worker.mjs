@@ -10,14 +10,38 @@ let busy=false;
 async function mesTab(windowId) {
   const {profile}=await chrome.storage.local.get('profile');
   if (!profile) throw Error('Configure o catálogo privado no conector API.');
-  const origin=new URL(profile.origin);
-  const tabs=await chrome.tabs.query({windowId,url:origin.protocol+'//'+origin.hostname+'/asymes/*'});
-  const candidates=tabs.filter(tab=>{
-    const url=new URL(tab.url);
-    return url.origin===profile.origin && url.pathname==='/asymes/home' && !tab.discarded;
-  });
+  const candidates=(await mesTabs(profile,windowId)).filter(tab=>new URL(tab.url).pathname==='/asymes/home');
   if (candidates.length!==1) throw Error('Mantenha uma única aba autenticada do A-MES nesta janela da edição API.');
   return candidates[0];
+}
+
+async function mesTabs(profile,windowId){
+  const origin=new URL(profile.origin);
+  const tabs=await chrome.tabs.query({windowId,url:origin.protocol+'//'+origin.hostname+'/asymes/*'});
+  return tabs.filter(tab=>tab.url&&new URL(tab.url).origin===profile.origin&&!tab.discarded);
+}
+
+async function connectorState(windowId){
+  const {profile,contractApproval,native3028,native3012}=await chrome.storage.local.get(
+    ['profile','contractApproval','native3028','native3012']);
+  if(!profile)return {catalog:false,permission:false,contract:'pending',session:'unconfigured'};
+  const origin=new URL(profile.origin);
+  const permission=await chrome.permissions.contains({origins:[origin.protocol+'//'+origin.hostname+'/*']});
+  const approval=contractApproval?.bundle?await verifyContracts(contractApproval.bundle,
+    {trusted:contractApproval.trusted,profile,receipt:native3028,repairReceipt:native3012}).catch(()=>null):null;
+  let session=permission?'closed':'permission';
+  if(permission){
+    const tabs=await mesTabs(profile,windowId);
+    const home=tabs.filter(tab=>new URL(tab.url).pathname==='/asymes/home');
+    if(home.length>1)session='multiple';
+    else if(home.length===1){
+      const health=await chrome.tabs.sendMessage(home[0].id,{type:'mes-tab-state'},{frameId:0}).catch(()=>null);
+      session=['login','open','verified'].includes(health?.state)?health.state:'reload';
+    }else if(tabs.length)session='not-home';
+  }
+  return {catalog:true,permission,session,production:!!approval?.production,repairs:!!approval?.repairs,
+    contract:approval?'active':contractApproval?.bundle?'invalid':contractApproval?.trusted?'disabled':'pending',
+    revision:approval?.revision??null,hasTrustedKey:!!contractApproval?.trusted};
 }
 
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
@@ -29,6 +53,20 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   const traffic=message?.type==='traffic-mes' && sender.url===settings && Number.isSafeInteger(message.windowId) &&
     ['start','finish'].includes(message.action);
   const manage=sender.url===settings && ['install-contracts','disable-contracts'].includes(message?.type);
+  if(sender.url===settings && Number.isSafeInteger(message?.windowId) &&
+     ['connector-state','connector-open-mes'].includes(message.type)){
+    (async()=>{
+      if(message.type==='connector-state')return connectorState(message.windowId);
+      const {profile}=await chrome.storage.local.get('profile');
+      if(!profile)throw Error('Configure o catálogo privado.');
+      const tabs=await mesTabs(profile,message.windowId);
+      const existing=tabs.find(tab=>new URL(tab.url).pathname==='/asymes/home')||tabs[0];
+      if(existing)await chrome.tabs.update(existing.id,{active:true});
+      else await chrome.tabs.create({url:profile.origin+'/asymes/home',windowId:message.windowId});
+      return {ok:true};
+    })().then(respond,()=>respond({error:'Não foi possível verificar ou abrir a sessão deste posto.'}));
+    return true;
+  }
   if(!proof && !background && !inspect && !manage && !traffic) return;
   async function read(){
     if (busy) throw Error('Já há uma verificação 3028 em andamento.');

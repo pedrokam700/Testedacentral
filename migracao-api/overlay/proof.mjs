@@ -1,5 +1,6 @@
 import {appendBackupControls} from './backup-controls.mjs';
 import {browserQuery} from './connector.mjs';
+import {readNetwork} from './network-state.mjs';
 import {checks,qualifyPost} from './qualification.mjs';
 
 const servicesByStore=new WeakMap();
@@ -76,6 +77,7 @@ export function mountProof(root,store) {
       const report=await qualifyPost({period:{line,start:period.start,end:period.end},sn:serial,
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(480000)]),
         query:browserQuery,
+        network:readNetwork,
         runtime:()=>fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2500)}).then(res=>res.json()),
         storage:async()=>(await service.storage()).checkStorage(),
         projection:async()=>(await service.storage()).checkProjectedPeriod(line,period.start,period.end),

@@ -1,3 +1,4 @@
+import {networkMessage,readNetwork} from '/Central-de-Controle-/ames/api-migration/network-state.mjs';
 const form=document.querySelector('form');
 const status=document.querySelector('[role=status]');
 const rules=document.querySelector('#rules');
@@ -62,3 +63,13 @@ if(runtime?.scheduleAvailable){
     finally{toggle.disabled=false;}
   };
 }
+
+const testNetwork=document.querySelector('#test-network');
+const networkStatus=document.querySelector('#network-status');
+testNetwork.onclick=async()=>{
+  testNetwork.disabled=true;
+  networkStatus.textContent='Verificando a rota…';
+  try{
+    networkStatus.textContent=networkMessage(await readNetwork());
+  }  finally{testNetwork.disabled=false;}
+};

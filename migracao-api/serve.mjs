@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve, join, sep, extname, dirname} from 'node:path';
 import {parseFirebaseSetup,pilotRules} from './firebase-setup.mjs';
 import {appPath,openEdge,origin,windowsDirectory} from './windows-runtime.mjs';
+import {windowsNetwork} from './windows-network.mjs';
 import {scheduleEnabled,setSchedule} from './windows-task.mjs';
 
 const host = '127.0.0.1';
@@ -47,6 +48,10 @@ const server=createServer(async (request, response) => {
     const enabled=await scheduleEnabled();
     if(enabled)lastPulse=Date.now();
     return json(response,200,{enabled});
+  }
+  if(pathname==='/configurar/rede' && request.method==='POST'){
+    if(!ownPost(request))return response.writeHead(403).end();
+    return json(response,200,await windowsNetwork());
   }
   if(pathname==='/configurar/agenda' && request.method==='POST'){
     if(!ownPost(request))return response.writeHead(403).end();

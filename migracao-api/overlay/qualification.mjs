@@ -1,8 +1,10 @@
+import {networkMessage} from './network-state.mjs';
 import {createProductionCollector} from './production-capture.mjs';
 import {projectRepairs} from './repairs.mjs';
 
 export const checks={
   runtime:'Revisão da Central e versão carregada no Edge',
+  network:'Rede Windows e rota efetiva',
   firebase:'Autenticação e perfil autorizado no Firebase de teste',
   storage:'Gravação e releitura na base local',
   catalog:'Catálogo privado e permissão de acesso do conector',
@@ -34,7 +36,7 @@ const match=(a,b)=>typeof a==='string' && a.trim()===b;
 const revision=value=>/^[a-f0-9]{40}$/.test(value||'')?value:null;
 const version=value=>/^\d{1,4}(?:\.\d{1,4}){2}$/.test(value||'')?value:null;
 
-export async function qualifyPost({period,sn,query,runtime,firebase,storage,projection,signal,onStep=()=>{}}){
+export async function qualifyPost({period,sn,query,runtime,firebase,storage,network,projection,signal,onStep=()=>{}}){
   const report={format:'central-api-qualification-v1',at:new Date().toISOString(),revision:null,
     connectorVersion:null,contractRevision:null,checks:{}};
   const result=(name,state,detail=messages[state])=>{
@@ -53,6 +55,7 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,proj
     }
   }
   const read=(op,params)=>query(op,params,{signal});
+  const route=network?.(signal);
   const [expected,cap]=await Promise.all([
     runtime().catch(()=>null),read('capabilities',{}).catch(()=>null)
   ]);
@@ -78,6 +81,11 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,proj
     ? 'Catálogo reconhecido e acesso à origem autorizado.'
     : 'Confira o catálogo e a autorização do endereço na extensão.');
 
+  if(route){
+    const observed=await route.catch(()=>null);
+    result('network',observed?.status==='reachable'?'verified':
+      observed?.status==='unreachable'?'failed':'pending',networkMessage(observed));
+  }
   const projected=projection?await projection().catch(()=>false):false;
   result('screens',projected?'verified':'pending',projected
     ? 'Uma revisão integral desta janela abriu pela projeção canônica das telas.'

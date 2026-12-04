@@ -6,13 +6,53 @@ import {catalogDigest} from './contracts.mjs';
 // no internal host, URL or source contract values.
 const catalog=document.querySelector('#catalog');
 const connect=document.querySelector('#connect');
-const status=document.querySelector('[role=status]');
+const status=document.querySelector('#action-status');
+const byId=id=>document.getElementById(id);
+const sessionLabels={unconfigured:'Aguardando catálogo',permission:'Aguardando permissão',closed:'Aba MES fechada',
+  multiple:'Mais de uma aba do MES',login:'Login necessário',open:'Aba disponível · sessão ainda sem consulta verificada',
+  verified:'Sessão verificada por consulta recente',reload:'Recarregue a aba do MES', 'not-home':'Abra a tela inicial do MES'};
+const contractLabels={pending:'Pendente',disabled:'Desativado',invalid:'Pendente · contrato inválido'};
+let storedProfile;
+byId('connector-version').textContent='Versão '+chrome.runtime.getManifest().version;
+async function refresh(){
+  const {id:windowId}=await chrome.windows.getCurrent();
+  const state=await chrome.runtime.sendMessage({type:'connector-state',windowId});
+  if(!state || state.error){
+    byId('connection').textContent='Estado do conector indisponível.';
+    return;
+  }
+  const {profile}=await chrome.storage.local.get('profile');
+  storedProfile=state.catalog?profile:undefined;
+  byId('catalog-state').textContent=state.catalog?'Configurado neste perfil':'Pendente';
+  byId('permission-state').textContent=state.permission?'Concedida':'Pendente';
+  byId('session-state').textContent=sessionLabels[state.session]||'Indisponível';
+  byId('contract-state').textContent=state.contract==='active'?'Ativo · revisão '+state.revision:contractLabels[state.contract];
+  byId('api-state').textContent=state.catalog&&state.permission?[
+    state.production?'3028 integral':'3028 resumo','3074','3022','2114',...(state.repairs?['3012']:[])
+  ].join(' · '):'Aguardando configuração';
+  byId('connection').textContent=!state.catalog?'Configure o catálogo privado deste posto.':
+    !state.permission?'Autorize o endereço já configurado.':
+    state.session==='verified'?'Conexão MES verificada.':
+    state.session==='open'?'Catálogo e permissão disponíveis.':sessionLabels[state.session]+'.';
+  byId('catalog-options').open=!state.catalog||!state.permission;
+  byId('contract-options').open=state.catalog&&state.permission&&state.contract!=='active';
+  byId('fingerprint-label').hidden=state.hasTrustedKey===true;
+  byId('disable').hidden=state.contract!=='active';
+  byId('open-mes').hidden=!state.permission||['open','verified','multiple'].includes(state.session);
+  connect.disabled=!(pending||storedProfile&&!state.permission);
+}
+byId('open-mes').onclick=async()=>{
+  const {id:windowId}=await chrome.windows.getCurrent();
+  const result=await chrome.runtime.sendMessage({type:'connector-open-mes',windowId});
+  if(result?.error)status.textContent=result.error;
+  else await refresh();
+};
 let pending;
 catalog.onchange=async()=>{
   const file=catalog.files[0];
   pending=undefined;
   connect.disabled=true;
-  if (!file) return;
+  if (!file){await refresh();return;}
   try {
     const bytes=await file.arrayBuffer();
     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -30,7 +70,7 @@ catalog.onchange=async()=>{
   } catch(error) { if(catalog.files[0]===file)status.textContent=error.message; }
 };
 connect.onclick=async()=>{
-  const profile=pending;
+  const profile=pending||storedProfile;
   if (!profile) return;
   connect.disabled=true;
   catalog.disabled=true;
@@ -44,9 +84,12 @@ connect.onclick=async()=>{
     if (registered.length) await chrome.scripting.updateContentScripts([script]);
     else await chrome.scripting.registerContentScripts([script]);
     await chrome.storage.local.set({profile});
-    status.textContent='Conectado. Recarregue a aba autenticada do MES e volte à Central API.';
+    pending=undefined;
+    catalog.value='';
+    status.textContent='Permissão concedida.';
+    await refresh();
   } catch(error) { status.textContent=error.message; }
-  finally { connect.disabled=false; catalog.disabled=false; }
+  finally { catalog.disabled=false; await refresh().catch(()=>{}); }
 };
 
 async function saveDiagnostic(button,view){
@@ -88,7 +131,8 @@ for(const action of ['start','finish']){
     }catch(error){status.textContent=error.message;}
   };
 }
-const importButton=document.querySelector('#import');
+const importButton=byId('import');
+byId('contracts').onchange=()=>{importButton.disabled=!byId('contracts').files.length;};
 importButton.onclick=async()=>{
   importButton.disabled=true;
   try{
@@ -98,16 +142,16 @@ importButton.onclick=async()=>{
     const trusted=document.querySelector('#fingerprint').value.trim().toLowerCase().replaceAll(' ','');
     const result=await chrome.runtime.sendMessage({type:'install-contracts',bundle,trusted});
     if(!result?.ok)throw Error(result?.error||'Instalação do contrato recusada.');
+    byId('contracts').value='';
+    byId('fingerprint').value='';
     status.textContent='Contratos instalados · revisão '+result.revision+'.';
+    await refresh();
   }catch(error){status.textContent=error.message;}
-  finally{importButton.disabled=false;}
+  finally{importButton.disabled=!byId('contracts').files.length;}
 };
 document.querySelector('#disable').onclick=async()=>{
   const result=await chrome.runtime.sendMessage({type:'disable-contracts'});
+  if(result?.ok)await refresh();
   status.textContent=result?.ok?'Contratos desativados neste posto.':result?.error||'Não foi possível desativar.';
 };
-const {contractApproval}=await chrome.storage.local.get('contractApproval');
-if(contractApproval?.trusted){
-  document.querySelector('#fingerprint').placeholder='Chave deste posto já conferida';
-  status.textContent=contractApproval.bundle?'Contratos instalados · revisão '+contractApproval.revision+'.':'Contratos desativados neste posto.';
-}
+await refresh().catch(()=>{byId('connection').textContent='Estado do conector indisponível.';});
