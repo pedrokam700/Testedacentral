@@ -22,7 +22,7 @@ export function productionScope({line,start,end,mode}) {
 // browser UI internals. The caller cannot supply URLs in a capture request.
 export function createProductionCollector(read, schema, {maxPages=250}={}) {
   let running=false;
-  return async function collect(period,{signal,progress=async()=>{}}={}) {
+  return async function collect(period,{signal,progress=async()=>{},diagnose=false}={}) {
     if (running) throw Error('Já existe uma coleta 3028 em andamento.');
     const scope=productionScope(period);
     for (const grade of grades) {
@@ -83,12 +83,26 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
       if(summary.some(row=>!row||row[scans.summary.lineField]!==scope.lineId)||summary.length!==scans.summary.first[0].total)
         throw Error('summary · escopo ou população de origem não comprovada.');
       const models=modelScopes(summary);
-      scans.classification=await scan('classification',1);
+      const failures={};
+      async function scanOrReport(grade,step,model=''){
+        try{return await scan(grade,step,model);}
+        catch(error){
+          signal?.throwIfAborted();
+          if(!diagnose)throw error;
+          failures[grade]??=error.message;
+          return null;
+        }
+      }
+      scans.classification=await scanOrReport('classification',1);
       for(const [offset,grade] of ['grouped','detail'].entries()){
         const partitions=[];
-        for(const model of models)partitions.push({model,scan:await scan(grade,offset+2,model)});
+        for(const model of models){
+          const observation=await scanOrReport(grade,offset+2,model);
+          if(observation)partitions.push({model,scan:observation});
+        }
         scans[grade]={partitions};
       }
+      if(Object.keys(failures).length)throw Error(Object.values(failures).join(' · '),{cause:{failures}});
       for(const [index,grade] of grades.slice().reverse().entries()) {
         const partitions=scans[grade].partitions||[{model:'',scan:scans[grade]}];
         for(const {model,scan} of partitions.slice().reverse()){

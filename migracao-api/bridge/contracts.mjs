@@ -51,8 +51,11 @@ export function validateContracts(data,{profile,receipt,repairReceipt,approvedHt
     const routes={},schema={};
     for(const grade of gridNames){
       const entry=data.production[grade];
-      if(!only(entry,[...common,'path','limit','lineField','pagination']) || !path(entry.path) || !validProtocol(entry) ||
-          ![undefined,'counted',...(['classification','grouped'].includes(grade)?['single','probe']:[])].includes(entry.pagination) ||
+      const aggregate=['classification','grouped'].includes(grade);
+      if(!only(entry,[...common,'path','limit','lineField','pagination','emptyEnvelope']) || !path(entry.path) || !validProtocol(entry) ||
+          ![undefined,'counted',...(aggregate?['single','probe']:[])].includes(entry.pagination) ||
+          entry.emptyEnvelope!==undefined && (!aggregate || entry.pagination!=='single' ||
+            entry.emptyEnvelope!=='omitted-list-v1' || data.review!==undefined) ||
           !validLimit(entry.limit) || !['lineId','lineIdNew',null].includes(entry.lineField) ||
           pageFields.some(key=>filters.includes(entry[key])))
         throw Error('Contrato incompatível com o leitor 3028 · '+grade+'.');

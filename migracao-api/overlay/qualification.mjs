@@ -110,15 +110,19 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
     },'O resumo não comprovou a linha solicitada. Confira se há uma única aba autenticada do MES na janela.');
     if(cap.production)await check('production',async()=>{
       const collect=createProductionCollector((grade,params)=>read('grid-3028',{grade,params}),cap.production);
-      const {grids}=await collect({...period,mode:'custom'},{signal});
+      const {grids}=await collect({...period,mode:'custom'},{signal,diagnose:true});
       return Object.values(grids).some(list=>list.length)?'verified':'empty';
     },error=>{
+      const labels={summary:'Resumo',classification:'Classificação',grouped:'Agrupamento',detail:'Detalhamento'};
+      if(error.cause?.failures)return Object.entries(error.cause.failures).map(([grade,message])=>{
+        const detail=message.split(' · ').at(-1);
+        const known=/^(a fonte repetiu uma página sem total\.|envelope inválido \((?:lista ausente|lista com \d+ linhas para limite \d+)\)\.)$/.test(detail);
+        return labels[grade]+' · '+(known?detail:'Escopo, resposta ou paginação pendente.');
+      }).join(' · ');
       const grade=/^(summary|classification|grouped|detail) ·/.exec(error?.message||'')?.[1];
-      const label={summary:'resumo',classification:'classificação',grouped:'agrupamento',detail:'detalhamento'}[grade];
+      const label=labels[grade];
       if(grade==='summary'&&error.message.endsWith('envelope inválido (lista ausente, total zero).'))
         return 'O Resumo omitiu a lista com total zero, sem satisfazer as condições do envelope vazio observado na grade nativa.';
-      if((grade==='classification'||grade==='grouped')&&error.message.endsWith('a fonte repetiu uma página sem total.'))
-        return 'A grade de '+label+' repetiu uma página sem total. É preciso conferir a cobertura no A-MES para concluir a 3028.';
       return (label?'Falha no '+label+'. ':'A leitura não comprovou todas as grades. ')+
         'Confira escopo, estabilidade e paginação antes de usar o período.';
     });

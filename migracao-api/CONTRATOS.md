@@ -16,6 +16,8 @@ A equipe responsável pela integração revisa as evidências da consulta nativa
 
 Somente classificação e agrupamento aceitam `pagination: "single"` e `total: null`. A equipe só assina essa opção após confirmar que a resposta inclui a população inteira sem paginação. A ausência de total merece revisão e por si só mantém a grade pendente.
 
+Para qualquer uma dessas duas grades, uma revisão assinada em modo `single` com recibo da configuração nativa pode declarar `emptyEnvelope: "omitted-list-v1"`. Use esse campo somente após observar a omissão da lista na própria grade, em uma consulta nativa que confirma o escopo vazio. O leitor exige primeira página, `statusvalue` igual à string `"0"` e um envelope que contenha somente campos de estado de negócio. Outra lista, um total, uma lista nula ou um campo desconhecido impedirão esse tratamento. O formato auditado anterior `native-http-v1` conserva seu conteúdo e digest originais.
+
 `repairs` contém `method`, `encoding`, `root`, `total`, `pageParam`, `startParam`, `limitParam`, `limit` e `fields`. `fields` mapeia `sn`, `start_at` e `end_at`. Reenvie `line`, `model`, `defect_code`, `repair_code` e `defect_type` somente quando seus nomes e semântica estiverem revisados. As codificações aceitas nos dois contratos são `query` para GET e `json` ou `form` para POST. O pacote contém apenas metadados, sem valores ou credenciais.
 
 Para o protocolo compacto observado da 3012, use `wire: "compact-factory-v1"` apenas com POST JSON revisado. O leitor converte os limites para o horário da fábrica e aplica os dois parâmetros fixos observados. Os nomes dos filtros vêm dos metadados privados revisados, sem incorporar os valores das consultas.
@@ -44,6 +46,8 @@ Em 3028, o resumo e o detalhamento precisam de totais e releitura. Classificaç�
 A revisão privada pode ser instalada no perfil existente em uma importação. O conector confere a assinatura e as impressões digitais do catálogo e dos protocolos revisados. Isso permite reutilizar os recibos da equipe sem reabrir as grades no posto para gerar novas cópias. Os parâmetros e caminhos internos ficam no arquivo privado separado.
 
 A configuração revisada da 3028 usa prova por página vazia em classificação e agrupamento. O leitor exige páginas coerentes e confirma a sequência novamente em ordem inversa. Quando o servidor repetir a primeira página ou o contrato não puder demonstrar o fim, a coleta completa é recusada. A equipe só deve habilitar leitura de resposta única se comprovar que aquele modo entrega integralmente as grades nativas.
+
+O painel de homologação tenta aperfeiçoar o diagnóstico das duas grades no mesmo ensaio. Após obter um Resumo contado e validar a linha, consulta Classificação e cada seleção de modelo do Agrupamento, mesmo se outra grade falhar. O painel mantém a coleta integral pendente se alguma grade falhar. O Monitoramento continua gravando somente revisões com as quatro grades comprovadas.
 
 O recibo de captura nativa registra parâmetros de página, categoria do total, contagem de linhas por lista e se duas respostas comparáveis trouxeram a mesma população. A comparação exige os mesmos filtros na requisição e preserva a multiplicidade das linhas. A ausência dessa indicação pode significar que a captura excedeu o limite de comparação. O recibo não inclui os registros ou os valores dos filtros. Compare também o modo como a grade resolve o modelo a partir do Resumo. Uma resposta idêntica sob dois parâmetros de página indica repetição nesse escopo e precisa de outra evidência para afirmar completude.
 

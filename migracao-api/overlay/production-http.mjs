@@ -3,6 +3,7 @@ const encodings=['json','form','query'];
 const field=value=>typeof value==='string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(value);
 const productionModels=value=>typeof value==='string'&&value.length<=240&&
   (value===''||value.split(',').every(item=>/^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$/.test(item.trim())));
+const businessFields=new Set(['msg','msgcate','msgcode','statusvalue','success']);
 
 // Only combine a reviewed private profile with the four per-grade protocols.
 // The request side of the connector accepts a grade and filters, never a URL.
@@ -17,6 +18,7 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
        (route.method==='GET')!==(route.encoding==='query') ||
        ![route.root,route.pageParam,route.startParam,route.limitParam].every(field) ||
        !(['single','probe'].includes(route.pagination) ? ['classification','grouped'].includes(grade)&&route.total===null : field(route.total)) ||
+       route.emptyEnvelope!==undefined && (route.pagination!=='single'||route.emptyEnvelope!=='omitted-list-v1') ||
        new Set([route.pageParam,route.startParam,route.limitParam]).size!==3) {
       throw Error('Contrato HTTP 3028 não aprovado para '+grade+'.');
     }
@@ -62,7 +64,9 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
     const total=withoutTotal?null:data[route.total];
     const omittedEmptySummary=grade==='summary'&&page===1&&start===0&&total===0&&
       String(data.statusvalue)==='0'&&!Object.hasOwn(data,route.root)&&!['list','listTwo'].some(key=>Object.hasOwn(data,key));
-    const rows=total===0&&(data[route.root]===null||omittedEmptySummary)?[]:data[route.root];
+    const omittedEmptyAggregate=route.emptyEnvelope==='omitted-list-v1' && page===1 && start===0 &&
+      data.statusvalue==='0' && !Object.hasOwn(data,route.root) && Object.keys(data).every(key=>businessFields.has(key));
+    const rows=omittedEmptyAggregate||omittedEmptySummary||total===0&&data[route.root]===null?[]:data[route.root];
     if(!Array.isArray(rows) || withoutTotal && (
         route.pagination==='single' && (rows.length>10000 || page!==1 || Object.hasOwn(data,'total')&&data.total!==rows.length) ||
         route.pagination==='probe' && (rows.length>limit || Object.hasOwn(data,'total'))) ||
@@ -71,7 +75,7 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
       const totalKind=Number.isSafeInteger(total)?(total===0?'zero':total>0?'inteiro positivo':'inteiro negativo'):
         typeof total==='number'?'numérico inválido':kind(total);
       const detail=withoutTotal?(Object.hasOwn(data,'total')?'total inesperado':
-        Array.isArray(rows)?'lista fora dos limites da página':'lista '+kind(rows)):
+        Array.isArray(rows)?'lista com '+rows.length+' linhas para limite '+limit:'lista '+kind(rows)):
         'lista '+kind(rows)+', total '+totalKind;
       throw Error(grade+' · envelope inválido ('+detail+').');
     }

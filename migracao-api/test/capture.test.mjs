@@ -226,3 +226,58 @@ test('3028 proves total-free grades with a final empty page and requires stable 
   },withProbe)(period),/repetiu uma página/);
   assert.equal(repeated,2);
 });
+
+test('3028 diagnoses both total-free grades in the selected model scope without returning partial data',async()=>{
+  const order=[];
+  const active={...schema,classification:{...schema.classification,pagination:'probe'},
+    grouped:{...schema.grouped,pagination:'probe'}};
+  const read=async(grade,request)=>{
+    order.push([grade,request.page,request.prodModel]);
+    if(grade==='classification')return {request,total:null,rows:[{qty:50}]};
+    if(grade==='grouped')throw Error('grouped · envelope inválido (lista com 24 linhas para limite 10).');
+    if(grade==='summary')return {request,total:1,rows:[{lineId,prodModel:'MODEL-A,MODEL-B'}]};
+    return {request,total:0,rows:[]};
+  };
+  const collect=createProductionCollector(read,active);
+  await assert.rejects(collect(period),/classific.*repetiu/);
+  assert.deepEqual(order.map(([grade])=>grade),['summary','classification','classification']);
+  order.length=0;
+  await assert.rejects(collect(period,{diagnose:true}),error=>{
+    assert.match(error.cause.failures.classification,/repetiu/);
+    assert.match(error.cause.failures.grouped,/24 linhas para limite 10/);
+    return true;
+  });
+  assert.deepEqual(order.slice(-2),[['grouped',1,'MODEL-A,MODEL-B'],['detail',1,'MODEL-A,MODEL-B']]);
+});
+
+test('3028 only accepts a business-only aggregate envelope with explicit per-grade single-response approval',async()=>{
+  const {createProductionReader}=await import('../overlay/production-http.mjs');
+  const shared={approved:true,method:'POST',encoding:'json',pageParam:'page',startParam:'start',limitParam:'limit'};
+  const routes=Object.fromEntries(grades.map(grade=>[grade,{
+    ...shared,path:'/asymes/service/'+grade+'.json',root:grade==='classification'?'listTwo':'list',total:'total'
+  }]));
+  const first={lineId,dateFrom:'20261203',dateTo:'20261204',startTimeZone:'07',endTimeZone:'07',page:1,start:0,limit:10};
+  const params={classification:{...first,area:'TA',productionType:'LC',procstep:'1'},
+    grouped:{...first,prodModel:'MODEL-A,MODEL-B',orderId:'',workShift:'ALL',procstep:1}};
+  const context={origin:'http://mes.fixture.test',fetcher:async()=>Response.json(payload)};
+  const empty={success:true,statusvalue:'0',msgcode:'CMN-0000',msg:'',msgcate:''};
+  let payload;
+  for(const grade of Object.keys(params)){
+    const route={...routes[grade],pagination:'single',total:null};
+    const approved=createProductionReader({...routes,[grade]:{...route,emptyEnvelope:'omitted-list-v1'}},context);
+    const original=createProductionReader({...routes,[grade]:{...route,pagination:'probe'}},context);
+    payload=empty;
+    assert.deepEqual((await approved(grade,params[grade])).rows,[]);
+    await assert.rejects(original(grade,params[grade]),/lista ausente/);
+    await assert.rejects(approved(grade,{...params[grade],page:2,start:10}),/lista ausente/);
+    for(const unexpected of [{total:1},{statusvalue:0},{otherRows:[]}, {[route.root]:null}]){
+      payload={...empty,...unexpected};
+      await assert.rejects(approved(grade,params[grade]),/envelope inválido/);
+    }
+    payload={...empty,success:false};
+    await assert.rejects(approved(grade,params[grade]),/sem sucesso/);
+    payload={...empty,[route.root]:Array.from({length:24},(_,index)=>({qty:index}))};
+    assert.equal((await approved(grade,params[grade])).rows.length,24);
+    await assert.rejects(original(grade,params[grade]),/24 linhas para limite 10/);
+  }
+});

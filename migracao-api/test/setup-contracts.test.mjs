@@ -58,4 +58,12 @@ test('only a signed catalog-bound profile that matches the native proxies is ena
   const collision=await signed({...data,production:{...production,detail:{...production.detail,pageParam:'lineId'}}});
   await assert.rejects(verifyContracts(collision,options),/incompatível/);
   await assert.rejects(verifyContracts(await signed({...data,repairs:{...repairs,path:'/asymes/service/other.json'}}),options),/3012/);
+  const emptyClassification={...production.classification,total:null,pagination:'single',emptyEnvelope:'omitted-list-v1'};
+  const reviewed={...data,production:{...production,classification:emptyClassification}};
+  const revised=await signed(reviewed);
+  assert.equal((await verifyContracts(revised,options)).production.routes.classification.emptyEnvelope,'omitted-list-v1');
+  await assert.rejects(verifyContracts(revised,{...options,receipt:null}),/consulta nativa/);
+  await assert.rejects(verifyContracts(await signed({...reviewed,review:'native-http-v1'}),options),/incompatível/);
+  const probe={...reviewed,production:{...production,classification:{...emptyClassification,pagination:'probe'}}};
+  await assert.rejects(verifyContracts(await signed(probe),options),/incompatível/);
 });
