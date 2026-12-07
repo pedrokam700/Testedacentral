@@ -43,7 +43,16 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
         const filters=grade==='summary' || grade==='classification' ? common : {...dependent,prodModel:model};
         const params={...scope,...filters,page,start:(page-1)*limit,limit};
         let value;
-        try{value=await read(grade,params,{signal});}
+        try{
+          value=await Promise.resolve().then(()=>read(grade,params,{signal})).catch(async error=>{
+            // The receiver reports this only after its HTTP request ended.
+            if(error?.code!=='mes-http-timeout')throw error;
+            signal?.throwIfAborted();
+            await progress({grade,page,step,total,phase:'retrying'});
+            signal?.throwIfAborted();
+            return read(grade,params,{signal});
+          });
+        }
         catch(error){
           signal?.throwIfAborted();
           throw Error(`${grade} · página ${page}: ${error.message}`,{cause:error});

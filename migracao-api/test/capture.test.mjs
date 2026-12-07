@@ -189,6 +189,28 @@ test('3028 validates grouping by detail models when the summary is empty',async(
   assert.deepEqual(calls,['','']);
 });
 
+test('3028 retries a settled HTTP timeout once without retrying an uncertain dispatch',async()=>{
+  let attempts=0,code='mes-http-timeout',continueRead=true;
+  const progress=[];
+  const collect=createProductionCollector(async(grade,request)=>{
+    if(grade==='grouped' && (++attempts===1 || !continueRead))
+      throw Object.assign(Error('Tempo excedido.'),{code});
+    return response(grade,request);
+  },schema);
+  await collect(period,{progress:value=>progress.push(value.phase)});
+  assert.equal(attempts,3); // first read, retry and reverse witness
+  assert.equal(progress.filter(phase=>phase==='retrying').length,1);
+  attempts=0;
+  continueRead=false;
+  await assert.rejects(collect(period),/Tempo excedido/);
+  assert.equal(attempts,2);
+  attempts=0;
+  code='mes-query-timeout';
+  await assert.rejects(collect(period),/Tempo excedido/);
+  assert.equal(attempts,1);
+});
+
+
 test('2114 uses observed shifts without declaring a repeated or unconfirmed selector complete',async()=>{
   const {createMesClient}=await import('../../central-mes-api/mes-client.mjs');
   const profile={paths:{shifts:'/service/ShiftFixture.json'}};

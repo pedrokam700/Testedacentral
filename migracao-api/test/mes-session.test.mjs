@@ -93,10 +93,11 @@ test('bounds a stalled read without dispatching it twice',async()=>{
 
 test('the receiver rejects expired messages and protects an unfinished read',async()=>{
   let listener,queries=0;
+  const now=Date.now();
   const entered=Promise.withResolvers();
   const response=Promise.withResolvers();
   runInNewContext(await readFile(new URL('../bridge/mes-tab.js',import.meta.url),'utf8'),{
-    Date,DOMException,location:{origin:profile.origin,pathname:'/asymes/home'},
+    Date:{now:()=>now},DOMException,location:{origin:profile.origin,pathname:'/asymes/home'},
     document:{querySelectorAll:()=>[]},
     chrome:{runtime:{id:'fixture',onMessage:{addListener(handler){listener=handler;}}},
       storage:{local:{get:async()=>({profile})}}},
@@ -108,12 +109,13 @@ test('the receiver rejects expired messages and protects an unfinished read',asy
   });
   const request=expiresAt=>new Promise(resolve=>listener({type:'query-mes',operation:'materials',expiresAt},
     {id:'fixture'},resolve));
-  assert.equal((await request(Date.now()-1)).code,'mes-query-timeout');
+  assert.equal((await request(now-1)).code,'mes-query-timeout');
+  assert.equal((await request(now+28000)).code,'mes-query-timeout');
   assert.equal(queries,0);
-  const performing=request(Date.now()+1000);
+  const performing=request(now+27001);
   try{
     await entered.promise;
-    assert.equal((await request(Date.now()+1000)).code,'mes-busy');
+    assert.equal((await request(now+1000)).code,'mes-busy');
     assert.equal(queries,1);
   }finally{response.resolve([]);}
   assert.equal((await performing).rows.length,0);

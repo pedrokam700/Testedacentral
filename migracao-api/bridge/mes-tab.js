@@ -14,13 +14,21 @@ function onMesMessage(message,sender,reply){
   }
   const timeRemaining=()=>{
     const remaining=message.expiresAt-Date.now();
-    if(!Number.isSafeInteger(message.expiresAt)||remaining<=0||remaining>27000)
+    // Edge can round the shared clock differently in the worker and page.
+    // The tolerated skew cannot extend the receiver's active read.
+    if(!Number.isSafeInteger(message.expiresAt)||remaining<=0||remaining>27100)
       throw new DOMException('Prazo de leitura excedido.','TimeoutError');
-    return remaining;
+    return Math.min(remaining,27000);
   };
-  const fetcher=(url,options)=>{
+  const fetcher=async(url,options)=>{
     const deadline=AbortSignal.timeout(timeRemaining());
-    return fetch(url,{...options,signal:options?.signal?AbortSignal.any([options.signal,deadline]):deadline});
+    try{
+      return await fetch(url,{...options,signal:options?.signal?AbortSignal.any([options.signal,deadline]):deadline});
+    }catch(error){
+      if(error?.name==='TimeoutError' && !deadline.aborted)
+        throw Object.assign(Error('O servidor A-MES não respondeu à leitura no prazo.'),{code:'mes-http-timeout'});
+      throw error;
+    }
   };
   async function read(){
     const {profile}=await chrome.storage.local.get('profile');

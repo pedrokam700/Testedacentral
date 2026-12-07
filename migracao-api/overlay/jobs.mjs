@@ -268,7 +268,8 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         const period={...job.scope,line};
         const percentage=step=>Math.floor((lineIndex+step/9)*100/job.scope.lines.length);
         const capture=await collect(period,{signal,progress:async({grade,page,step,total,phase})=>{
-          const detail=`${phase==='reading'?'Lendo':'Reverificando'} ${gradeLabel[grade]} · página ${page}${total?`/${total}`:''}`;
+          const action=phase==='retrying'?'Repetindo':phase==='reading'?'Lendo':'Reverificando';
+          const detail=`${action} ${gradeLabel[grade]} · página ${page}${total?`/${total}`:''}`;
           await change(id,{stage:'3028',message:`${line} · ${detail}`,progress:percentage(step),
             stage_progress:{3028:{line,current:page,total,detail,line_percent:Math.floor(step*100/9)}}});
         }});
