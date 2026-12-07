@@ -14,8 +14,7 @@ const server=createServer(async(request,response)=>{
   const path=new URL(request.url,'http://localhost').pathname;
   const json=value=>response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(value));
   if(path==='/central-api-settings.json')return json(null);
-  if(path==='/central-api-runtime.json')return json({edition:'Central-API',setup:true,revision:build.apiRevision,
-    extensionVersion:build.extensionVersion,schedule:false,scheduleAvailable:false});
+  if(path==='/api-build.json')return json(build);
   if(!path.startsWith(mount)||!/^[\w./-]+$/.test(path)||path.includes('..'))return response.writeHead(404).end();
   const file=path===mount?path+'index.html':path;
   const bytes=await readFile(new URL(file.slice(1),dist)).catch(()=>null);
@@ -201,7 +200,7 @@ try {
     assert.equal(await page.locator('[data-console-pane="'+id+'"]').getAttribute('hidden'),null);
   }
   await page.locator('[data-console-view="monitor"]').evaluate(item=>item.click());
-  const runtime=await (await context.request.get(origin+'/central-api-runtime.json')).json();
+  const runtime={revision:build.apiRevision,extensionVersion:build.extensionVersion};
   await page.evaluate((extensionVersion)=>{
     addEventListener('message',event=>{
       if(event.data?.channel!=='central-api-read')return;

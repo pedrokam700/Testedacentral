@@ -115,6 +115,10 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
     },error=>{
       const grade=/^(summary|classification|grouped|detail) ·/.exec(error?.message||'')?.[1];
       const label={summary:'resumo',classification:'classificação',grouped:'agrupamento',detail:'detalhamento'}[grade];
+      if(grade==='summary'&&error.message.endsWith('envelope inválido (lista ausente, total zero).'))
+        return 'O Resumo informou total zero e omitiu a lista. A revisão desta janela depende de comprovar o envelope vazio de acordo com o contrato.';
+      if((grade==='classification'||grade==='grouped')&&error.message.endsWith('a fonte repetiu uma página sem total.'))
+        return 'A grade de '+label+' repetiu uma página sem total. É preciso conferir a cobertura no A-MES para concluir a 3028.';
       return (label?'Falha no '+label+'. ':'A leitura não comprovou todas as grades. ')+
         'Confira escopo, estabilidade e paginação antes de usar o período.';
     });

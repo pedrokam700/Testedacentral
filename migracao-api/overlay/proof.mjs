@@ -5,6 +5,15 @@ import {checks,qualifyPost} from './qualification.mjs';
 import {jobLockName} from './jobs.mjs';
 
 const servicesByStore=new WeakMap();
+const versionPattern=/^\d{1,4}(?:\.\d{1,4}){2}$/;
+async function installedBuild(){
+  const response=await fetch('/api-build.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!response.ok)throw Error('A revisão da Central API está indisponível.');
+  const build=await response.json();
+  if(build?.edition!=='API'||!(/^[a-f0-9]{40}$/).test(build.apiRevision||'')||!versionPattern.test(build.extensionVersion||''))
+    throw Error('O serviço local não informou uma revisão reconhecida da Central API.');
+  return {revision:build.apiRevision,extensionVersion:build.extensionVersion};
+}
 export function registerProofStorage(store,storage,firebase) {
   servicesByStore.set(store,{storage,firebase});
 }
@@ -46,16 +55,20 @@ export function mountProof(root,store) {
   form.append(label,button,cancel,download);
   root.append(form,status,list);
   const connector=document.createElement('p');
+  connector.setAttribute('role','status');
+  connector.textContent='Verificando a revisão local e o conector.';
   root.append(connector);
-  void Promise.all([
-    browserQuery('capabilities',{},{signal:AbortSignal.timeout(2500)}),
-    fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2500)}).then(res=>res.json())
-  ]).then(([value,runtime])=>{
-    if(!/^[a-f0-9]{40}$/.test(runtime?.revision||''))return;
-    connector.textContent=value.connectorVersion===runtime.extensionVersion
-      ? 'Revisão '+runtime.revision.slice(0,7)+' · Conector '+runtime.extensionVersion+' carregado.'
-      : 'Revisão '+runtime.revision.slice(0,7)+' · Recarregue o conector no Edge e atualize as abas do MES e da Central.';
-  }).catch(()=>{connector.textContent='Conector indisponível nesta aba. Confira a extensão no Edge.';});
+  void Promise.allSettled([
+    installedBuild(),browserQuery('capabilities',{},{signal:AbortSignal.timeout(8000)})
+  ]).then(([runtime,extension])=>{
+    const revision=runtime.status==='fulfilled'?'Revisão '+runtime.value.revision.slice(0,7)+'.':
+      'A revisão da Central API não pôde ser lida.';
+    const version=extension.status==='fulfilled'&&extension.value?.connectorVersion;
+    const loaded=versionPattern.test(version||'')?'Conector '+version+' carregado.':
+      'O conector não respondeu à verificação de versão nesta aba.';
+    const mismatch=runtime.status==='fulfilled'&&version&&version!==runtime.value.extensionVersion;
+    connector.textContent=[revision,loaded,mismatch?'Recarregue o conector no Edge e atualize a aba Central.':''].filter(Boolean).join(' ');
+  });
   appendBackupControls(root,service.storage);
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -83,7 +96,7 @@ export function mountProof(root,store) {
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(480000)]),
         query:browserQuery,
         network:readNetwork,
-        runtime:()=>fetch('/central-api-runtime.json',{cache:'no-store',signal:AbortSignal.timeout(2500)}).then(res=>res.json()),
+        runtime:installedBuild,
         storage:()=>db.checkStorage(),
         projection:()=>db.checkProjectedPeriod(line,period.start,period.end),
         firebase:service.firebase,
