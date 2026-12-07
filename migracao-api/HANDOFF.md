@@ -380,3 +380,11 @@ A inspeção estrutural no arquivo integral V0.16 confirmou seis abas, cinco tab
 ### Checkpoint de desenvolvimento · 07/12/2026 · histórico 3012 em lotes
 
 O histórico 3012 agora percorre todas as placas elegíveis do escopo selecionado, incluindo vínculos anteriores consultados pelo fluxo de SN e da rastreabilidade. A fila mantém progresso em blocos, consultas sequenciais com intervalo mínimo, validação contratual por janela e checkpoints. Falhas continuam registradas e podem deixar placas pendentes. Registros de janelas concluídas são preservados mesmo quando uma janela posterior falha. O ensaio Chromium da interface executou as 43 placas do histórico sem omissões. A homologação no posto continua dependente da sessão do A-MES.
+
+### Checkpoint do posto Windows · 07/12/2026 · 353af56 atualizado
+
+A revisão `353af56` responde na porta 8876. Passaram 34 testes unitários e as regressões Chromium das nove telas, do Monitoramento e do Manifest V3. O arquivo final foi compilado com as terminações de linha do Git e teve CRC e hashes conferidos para os 255 arquivos. SHA-256 `01c5647648f4de1e93f5147d644846a6af97be90b3a34d74f3251e6d24b4cee7`. Os 16 arquivos do conector são idênticos aos da revisão anterior e a atualização reutilizou o perfil, a pasta e o ID registrados. O processo Python continuou ativo e o arquivo Firebase experimental conservou sua data de gravação. O serviço confirmou agenda e publicação A-MES desativadas.
+
+A revisão dos checkpoints Python 2114 encontrou quatro jobs com 171 alvos somados e um turno registrado por job, todos com o mesmo turno observado. O seletor Python escolhe e confirma o turno corrente na interface. Os recibos disponíveis não comprovam a população de turnos do seletor nem a cobertura de todas as falhas. A 2114 da edição API continua indicando cobertura parcial quando a última página vazia ou um total consistente não puderem ser comprovados.
+
+O recorte real de 3028, a releitura das APIs com o novo candidato e a comparação integral da exportação seguem pendentes. Para retomar no posto, autenticar a guia Smart Factory no Edge dedicado e voltar à Central. A execução segue a revisão assinada `2026120401`. A atualização local do aplicativo não exigiu reimportar catálogo, contrato ou Firebase.
