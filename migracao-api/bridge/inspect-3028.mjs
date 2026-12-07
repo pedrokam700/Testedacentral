@@ -22,6 +22,10 @@ export function inspect3028(repairPath=null,reportError=false,allowRegistered=fa
     const matches=components.flatMap(c=>{
       if(c?.destroyed)return [];
       if(!repairPath && c?.itemId!==id)return [];
+      // ExtJS registers the grid, its view and its paging control. The
+      // controls can expose the same store and are not separate grids.
+      if(repairPath && typeof c?.isXType==='function' &&
+          !tryRead(()=>c.isXType('gridpanel')||c.isXType('grid')))return [];
       const store=tryRead(()=>c?.getStore?.());
       const proxy=tryRead(()=>store?.getProxy?.()) || store?.proxy;
       if(!proxy || repairPath && tryRead(()=>readerAddress(proxy))!==repairPath)return [];

@@ -187,10 +187,12 @@ test('2114 uses observed shifts without declaring a repeated or unconfirmed sele
 
 test('3012 diagnosis skips throwing ExtJS proxies, resolves only the unique visible match',()=>{
   const path='/asymes/service/RepairFixture.json';
-  const target={isVisible:()=>true,getStore:()=>({pageSize:100,proxy:{url:path,
+  const target={isVisible:()=>true,isXType:name=>name==='gridpanel',getStore:()=>({pageSize:100,proxy:{url:path,
     actionMethods:{read:'POST'},reader:{root:'list',totalProperty:'total'}}})};
   const incompatible={isVisible:()=>true,getStore:()=>({proxy:{getUrl(){throw Error('fixture');}}})};
-  globalThis.window={Ext:{ComponentManager:{all:{items:[incompatible,target]}}}};
+  const paging={...target,isXType:name=>name==='pagingtoolbar'};
+  const view={...target,isXType:name=>name==='gridview'};
+  globalThis.window={Ext:{ComponentManager:{all:{items:[incompatible,target,paging,view]}}}};
   globalThis.location=new URL('http://mes.example.test/asymes/home');
   try{
     const receipt=inspect3028(path);
