@@ -11,6 +11,7 @@ const live=['queued','running','cancelling'];
 const gradeLabel={summary:'Resumo',classification:'Classificação',grouped:'Agrupamento',detail:'Detalhamento'};
 const time=()=>new Date().toISOString();
 const exactSn=v=>typeof v==='string' && v.trim() && v.trim().length<=128 && !/[\x00-\x1f\x7f]/.test(v);
+const repairBlockSize=12;
 export const jobLockName=uid=>'central-api-job:'+uid;
 
 export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Date(),interval=2000,updated=()=>{},
@@ -56,7 +57,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
     await configuredProduction(session.signal);
     return {lines,start:period.start,end:period.end,mode:body.preset};
   }
-  async function historicalRepairs(job,line,defects,links,{checkpoint,guard,signal}){
+  async function historicalRepairs(job,line,defects,links,{collectRepairs,signal}){
     const current=[...new Set(defects.map(row=>row.pcba_sn))].filter(exactSn);
     const keys=new Set(defects.map(row=>row.defect_key));
     const bound=links.filter(row=>keys.has(row.current_defect_key));
@@ -64,27 +65,18 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       .filter(sn=>exactSn(sn)&&!current.includes(sn));
     const targets=[...current,...historical];
     const {start_at,end_at}=job.scope.repair_period;
-    const attempted=targets.slice(0,40);
     const result={status:'partial',target_count:targets.length,current_target_count:current.length,
       historical_target_count:historical.length,window_start:start_at,window_end:end_at,
-      completed:0,records_count:0,omitted:targets.length-attempted.length,failed:[],
+      completed:0,records_count:0,omitted:0,failed:[],
       warning:'Cobertura da janela 3012 depende de validação no MES.'};
-    for(const sn of attempted){
-      await change(job.id,{stage:'3012',stage_progress:{3012:{current:result.completed,total:targets.length,line,detail:sn}}});
+    const observed=new Map();
+    for(const [index,sn] of targets.entries()){
+      signal.throwIfAborted();
+      await change(job.id,{stage:'3012',stage_progress:{3012:{current:index,total:targets.length,line,detail:sn}}});
+      if(index%repairBlockSize===0)updated();
       try{
-        const scope={sn,start_at,end_at};
-        const observed=new Set();
-        for(const window of repairWindows(scope)){
-          const key=JSON.stringify(['repair-3012',window]);
-          const rows=await checkpoint(key,async()=>projectRepairs((await query('repairs',window,{signal})).rows,window));
-          for(const row of rows){
-            await guard();
-            await db.localPut('repairs',row.row_key,row);
-            observed.add(row.row_key);
-          }
-        }
+        await collectRepairs('repair-3012',{sn,start_at,end_at},observed);
         result.completed++;
-        result.records_count+=observed.size;
       }catch(error){
         signal.throwIfAborted();
         result.failed.push({sn,error:String(error.message).slice(0,150)});
@@ -94,6 +86,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         }
       }
     }
+    result.records_count=observed.size;
     return result;
   }
   async function execute(job,signal){
@@ -110,6 +103,23 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       await guard();
       await db.localUpdate('job',id,current=>({...current,checkpoints:{...current.checkpoints,[key]:value}}));
       return value;
+    }
+    let nextRepairReadAt=0;
+    async function collectRepairs(source,scope,observed){
+      for(const window of repairWindows(scope)){
+        const rows=await checkpoint(JSON.stringify([source,window]),async()=>{
+          const delay=nextRepairReadAt-Date.now();
+          if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));
+          await guard();
+          nextRepairReadAt=Date.now()+200;
+          return projectRepairs((await query('repairs',window,{signal})).rows,window);
+        });
+        for(const row of rows){
+          await guard();
+          await db.localPut('repairs',row.row_key,row);
+          observed.set(row.row_key,row);
+        }
+      }
     }
     if(job.kind==='sn_lookup') {
       const key=JSON.stringify(['sn-resume',job.scope.sn,job.scope.lookup_mode]);
@@ -140,28 +150,22 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
           const targets=result.detected_type==='PCBA'?[job.scope.sn]:
             [...new Set((result.material_investigation?.observed_cycles||[]).map(row=>row.pcba_sn))].filter(exactSn);
           const pending=new Set(targets);
-          const repairs=[];
-          for(const sn of targets.slice(0,12)){
-            const scope={sn,start_at:start+'T00:00',end_at:today+'T23:59'};
-            const byKey=new Map();
+          const repairs=new Map();
+          for(const [index,sn] of targets.entries()){
+            if(index%repairBlockSize===0){
+              await change(id,{stage:'3012',message:'3012 · '+index+' de '+targets.length+' placas processadas.'});
+              updated();
+            }
             try{
-              for(const window of repairWindows(scope)){
-                const batch=await checkpoint(JSON.stringify(['3012',window]),async()=>
-                  projectRepairs((await query('repairs',window,{signal})).rows,window));
-                for(const row of batch){
-                  await guard();
-                  await db.localPut('repairs',row.row_key,row);
-                  byKey.set(row.row_key,row);
-                }
-              }
+              await collectRepairs('3012',{sn,start_at:start+'T00:00',end_at:today+'T23:59'},repairs);
               pending.delete(sn);
             }catch(error){
               signal.throwIfAborted();
               result.warnings.push('3012 · '+error.message);
               break;
-            }finally{repairs.push(...byKey.values());}
+            }
           }
-          result.trace_3012={status:pending.size?'partial':'complete',rows:repairs};
+          result.trace_3012={status:pending.size?'partial':'complete',rows:[...repairs.values()]};
           if(result.component_progress)result.component_progress.repairs_pending=[...pending];
         }
       }
@@ -239,7 +243,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         if(job.scope.repair_period){
           if(job.scope.trace_mode==='history_only' && !base.source_coverage?.['3074']&&!base.source_coverage?.['2114'])
             throw Error('Execute a coleta de Reuso para selecionar o histórico 3012 nesta revisão.');
-          report['3012']=await historicalRepairs(job,line,defects,saved.datasets.material_reuse,{checkpoint,guard,signal});
+          report['3012']=await historicalRepairs(job,line,defects,saved.datasets.material_reuse,{collectRepairs,signal});
           stages['3012']='partial';
         }
         snapshots[line]=saved.snapshot_id;

@@ -427,6 +427,25 @@ try {
           {sn:'TRACE-PCBA',start_at:'2024-01-01T07:00',end_at:'2024-01-02T07:00'});
       }catch{rejectedScope=true;}
       const repairs=await db.localList('repairs');
+      const olderBoards=Array.from({length:42},(_,index)=>'REPAIR-OLD-'+index);
+      const extended={...future,datasets:{...future.datasets,material_reuse:future.datasets.material_reuse.map(row=>
+        ({...row,previous_pcbas:olderBoards}))}};
+      const completedBoards=new Set();
+      const extendedRepairs=createJobEngine({...db,list:async()=>[extended]},async(op,filters)=>{
+        if(op==='capabilities')return {repairs:true};
+        if(op!=='repairs')throw Error('Consulta inesperada no histórico 3012');
+        completedBoards.add(filters.sn);
+        return {rows:[]};
+      },{clock:()=>new Date('2024-01-02T15:00:00Z')});
+      try{
+        await extendedRepairs.trace({request_id:'history-3012-many-boards',trace_mode:'history_only',snapshot_targets:{
+          TAN10103:{source_id:db.sourceId,snapshot_id:future.snapshot_id,snapshot_revision:future.snapshot_revision,content_hash:future.content_hash}
+        }});
+        await extendedRepairs.runAvailable();
+      }finally{extendedRepairs.stop();}
+      const extendedReport=(await engine.lookup('history-3012-many-boards')).result.deep_trace.TAN10103['3012'];
+      if(completedBoards.size!==43 || extendedReport.completed!==43 || extendedReport.omitted!==0)
+        throw Error('A consulta 3012 omitiu placas elegíveis.');
       await engine.sn({sn:'RESUME-TEST',request_id:'queued'});
       await engine.cancel('queued');
       await engine.runAvailable();
