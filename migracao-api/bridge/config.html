@@ -16,7 +16,7 @@
       <dt>Catálogo privado</dt><dd id="catalog-state">Verificando…</dd>
       <dt>Permissão do Edge</dt><dd id="permission-state">Verificando…</dd>
       <dt>Sessão MES</dt><dd id="session-state">Verificando…</dd>
-      <dt>Contrato assinado</dt><dd id="contract-state">Verificando…</dd>
+      <dt>Definições de leitura</dt><dd id="contract-state">Verificando…</dd>
       <dt>Consultas autorizadas</dt><dd id="api-state">Verificando…</dd>
     </dl>
     <button type="button" id="open-mes" hidden>Abrir A-MES</button>
@@ -28,11 +28,10 @@
     <button type="button" id="connect" disabled>Autorizar endereço</button>
   </details>
   <details id="contract-options">
-    <summary>Contratos assinados</summary>
-    <label id="fingerprint-label">Impressão digital da chave revisora <input id="fingerprint" maxlength="80" autocomplete="off" spellcheck="false"></label>
-    <label>Contrato assinado <input type="file" id="contracts" accept=".json,application/json"></label>
-    <button type="button" id="import" disabled>Importar contrato</button>
-    <button type="button" id="disable" hidden>Desativar contrato</button>
+    <summary>Consultas da Central</summary>
+    <p>As definições de leitura acompanham a atualização da Central.</p>
+    <button type="button" id="enable" hidden>Reativar consultas revisadas</button>
+    <button type="button" id="disable" hidden>Desativar consultas revisadas</button>
   </details>
   <details>
     <summary>Diagnóstico técnico</summary>

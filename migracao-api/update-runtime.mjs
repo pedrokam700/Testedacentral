@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {origin,windowsDirectory} from './windows-runtime.mjs';
 import {scheduleEnabled,setSchedule} from './windows-task.mjs';
 import {findEdgeExtension,refreshExtension,validatePackageExtension} from './windows-extension.mjs';
+import {requirePublishedManifest} from './release-verification.mjs';
 
 const currentDir=dirname(fileURLToPath(import.meta.url));
 const legacy={
@@ -103,6 +104,7 @@ async function update(){
   if(!windowsDirectory)throw Error('Execute a atualização no Windows do posto.');
   const next=await json(join(currentDir,'dist','api-build.json'));
   const incoming=await validatePackageExtension(currentDir,next);
+  if(incoming.entries.has('protocol-release.json'))await requirePublishedManifest(currentDir,next.apiRevision);
   const listener=windowsListener();
   const shown=await remote('/api-build.json');
   if(!listener){

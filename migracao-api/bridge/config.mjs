@@ -12,7 +12,8 @@ const sessionLabels={unconfigured:'Aguardando catálogo',permission:'Aguardando 
   multiple:'Mais de uma aba do MES',login:'Login necessário',open:'Aba disponível · sessão ainda sem consulta verificada',
   verified:'Sessão verificada por consulta recente',reload:'A conexão com a guia será verificada na próxima leitura',
   sleeping:'Guia MES suspensa · a próxima leitura tentará retomá-la', 'not-home':'Abra a tela inicial do MES'};
-const contractLabels={pending:'Pendente',disabled:'Desativado',invalid:'Pendente · contrato inválido'};
+const contractLabels={pending:'Aguardando a versão com as definições revisadas',
+  disabled:'Desativadas neste posto',invalid:'Pendente · confira a versão instalada'};
 let storedProfile;
 byId('connector-version').textContent='Versão '+chrome.runtime.getManifest().version;
 async function refresh(){
@@ -37,7 +38,7 @@ async function refresh(){
     state.session==='open'?'Catálogo e permissão disponíveis.':sessionLabels[state.session]+'.');
   byId('catalog-options').open=!state.catalog||!state.permission;
   byId('contract-options').open=state.catalog&&state.permission&&state.contract!=='active';
-  byId('fingerprint-label').hidden=state.hasTrustedKey===true;
+  byId('enable').hidden=!(state.permission&&state.managed&&state.contract==='disabled');
   byId('disable').hidden=state.contract!=='active';
   byId('open-mes').hidden=!state.permission||['open','verified','multiple'].includes(state.session);
   connect.disabled=!(pending||storedProfile&&!state.permission);
@@ -132,27 +133,18 @@ for(const action of ['start','finish']){
     }catch(error){status.textContent=error.message;}
   };
 }
-const importButton=byId('import');
-byId('contracts').onchange=()=>{importButton.disabled=!byId('contracts').files.length;};
-importButton.onclick=async()=>{
-  importButton.disabled=true;
-  try{
-    const file=document.querySelector('#contracts').files[0];
-    if(!file || file.size>35000)throw Error('Selecione o pacote assinado fornecido pela equipe responsável.');
-    const bundle=JSON.parse(await file.text());
-    const trusted=document.querySelector('#fingerprint').value.trim().toLowerCase().replaceAll(' ','');
-    const result=await chrome.runtime.sendMessage({type:'install-contracts',bundle,trusted});
-    if(!result?.ok)throw Error(result?.error||'Instalação do contrato recusada.');
-    byId('contracts').value='';
-    byId('fingerprint').value='';
-    status.textContent='Contratos instalados · revisão '+result.revision+'.';
-    await refresh();
-  }catch(error){status.textContent=error.message;}
-  finally{importButton.disabled=!byId('contracts').files.length;}
-};
-document.querySelector('#disable').onclick=async()=>{
-  const result=await chrome.runtime.sendMessage({type:'disable-contracts'});
-  if(result?.ok)await refresh();
-  status.textContent=result?.ok?'Contratos desativados neste posto.':result?.error||'Não foi possível desativar.';
-};
+for(const [id,type,message] of [['enable','enable-protocol','Consultas reativadas neste posto.'],
+  ['disable','disable-contracts','Consultas desativadas neste posto.']]){
+  const button=byId(id);
+  button.onclick=async()=>{
+    button.disabled=true;
+    try{
+      const result=await chrome.runtime.sendMessage({type});
+      if(!result?.ok)throw Error(result?.error||'Não foi possível alterar o estado das consultas.');
+      status.textContent=message;
+      await refresh();
+    }catch(error){status.textContent=error.message;}
+    finally{button.disabled=false;}
+  };
+}
 await refresh().catch(()=>{byId('connection').textContent='Estado do conector indisponível.';});

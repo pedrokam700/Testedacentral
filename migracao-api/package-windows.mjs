@@ -5,12 +5,13 @@ import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {validatePackageExtension} from './windows-extension.mjs';
+import {decodeProtocolRelease,protocolFile} from './bridge/protocol-release.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
 const runtime=resolve(process.argv[2]);
 const archive=resolve(process.argv[3]);
-const contractUpdate=process.argv[4];
-if(process.argv.length>5)throw Error('Informe, opcionalmente, um único arquivo privado de atualização de contrato.');
+const protocol=process.argv[4];
+if(process.argv.length>5)throw Error('Informe somente o arquivo privado de definições da revisão.');
 const output=join(here,'dist');
 const build=JSON.parse(await readFile(join(output,'api-build.json')));
 if(build.workingCopyModified)throw Error('Compile a partir de um commit limpo.');
@@ -31,16 +32,12 @@ async function files(path=''){
 }
 try {
   await cp(output,join(stage,'dist'),{recursive:true});
-  if(contractUpdate){
-    const data=await readFile(resolve(contractUpdate));
-    if(data.length>72000)throw Error('A atualização privada do contrato excede o tamanho permitido.');
-    const candidate=JSON.parse(data);
-    if(!candidate?.bundle || !['key','data','signature'].every(key=>typeof candidate.bundle[key]==='string') ||
-        Object.keys(candidate).some(key=>!['bundle','native3028','native3012'].includes(key)))
-      throw Error('A atualização privada exige um contrato assinado.');
-    await writeFile(join(stage,'dist','conector-api','contract-update.json'),data,{flag:'wx'});
+  if(protocol){
+    const data=await readFile(resolve(protocol));
+    await decodeProtocolRelease(data);
+    await writeFile(join(stage,'dist','conector-api',protocolFile),data,{flag:'wx'});
   }
-  for(const name of ['serve.mjs','firebase-setup.mjs','windows-runtime.mjs','windows-network.mjs','windows-extension.mjs','windows-task.mjs','scheduled.mjs','update-runtime.mjs',
+  for(const name of ['serve.mjs','firebase-setup.mjs','windows-runtime.mjs','windows-network.mjs','windows-extension.mjs','windows-task.mjs','scheduled.mjs','update-runtime.mjs','release-verification.mjs',
     'README.md','HOMOLOGACAO.md','HANDOFF.md','CONTRATOS.md','EQUIVALENCIA.md','ADR-001.md','ADR-002.md'])
     await cp(join(here,name),join(stage,name));
   for(const entry of await readdir(join(here,'windows')))
@@ -58,7 +55,8 @@ try {
       throw Error('Endereço interno ou chave encontrada no pacote: '+name);
     manifest.push({name,bytes:bytes.length,sha256:sha(bytes)});
   }
-  await writeFile(join(stage,'MANIFEST.json'),JSON.stringify({build,runtime:'Node.js v24.23.0 win-x64',files:manifest},null,2));
+  const manifestBytes=JSON.stringify({build,runtime:'Node.js v24.23.0 win-x64',files:manifest},null,2);
+  await writeFile(join(stage,'MANIFEST.json'),manifestBytes);
   await validatePackageExtension(stage,build);
   await rm(archive,{force:true});
   if(process.platform==='win32'){
@@ -69,5 +67,5 @@ try {
     execFileSync('zip',['-q','-r','-X',archive,'.'],{cwd:stage});
     execFileSync('unzip',['-tq',archive],{stdio:'inherit'});
   }
-  console.log(JSON.stringify({archive,sha256:sha(await readFile(archive)),files:names.length+1}));
+  console.log(JSON.stringify({archive,sha256:sha(await readFile(archive)),manifestSha256:sha(manifestBytes),files:names.length+1}));
 } finally {await rm(stage,{recursive:true,force:true});}

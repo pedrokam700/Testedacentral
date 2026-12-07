@@ -120,7 +120,7 @@ async function checkReviewedHttp(data,profile){
   }
 }
 
-export async function verifyContracts(bundle,{trusted,profile,receipt,repairReceipt}){
+async function readSignedContracts(bundle,trusted){
   if(!only(bundle,['key','data','signature']) || !trusted ||
     typeof bundle.data!=='string' || bundle.data.length>32000)
     throw Error('Pacote de contratos inválido.');
@@ -131,37 +131,16 @@ export async function verifyContracts(bundle,{trusted,profile,receipt,repairRece
   const bytes=b64(bundle.data);
   if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,b64(bundle.signature),bytes))
     throw Error('O pacote de contratos foi alterado ou a assinatura é inválida.');
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+}
+
+export async function verifyContracts(bundle,{trusted,profile,receipt,repairReceipt}){
+  const data=await readSignedContracts(bundle,trusted);
   if(!profile || profile.catalogDigest!==catalogDigest)throw Error('Importe o catálogo privado antes dos contratos.');
-  const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   if(data.review===reviewedHttp){
     validateContracts(data);
     await checkReviewedHttp(data,profile);
     return validateContracts(data,{profile,approvedHttp:true});
   }
   return validateContracts(data,{profile,receipt,repairReceipt});
-}
-
-// The ZIP transports the update. Only the key already approved at this
-// station can authorize it. A revoked station stays revoked.
-export async function stageReleaseContract(update,{profile,contractApproval,native3028,native3012}){
-  if(!contractApproval?.bundle || !contractApproval.trusted)return null;
-  if(!only(update,['bundle','native3028','native3012']) || !update.bundle)
-    throw Error('Contrato entregue com a atualização inválido.');
-  if(update.bundle.data===contractApproval.bundle.data && update.bundle.signature===contractApproval.bundle.signature)
-    return null;
-  const active={trusted:contractApproval.trusted,profile,receipt:native3028,repairReceipt:native3012};
-  const prior=await verifyContracts(contractApproval.bundle,active);
-  const receipt=native3028??update.native3028, repairReceipt=native3012??update.native3012;
-  const next=await verifyContracts(update.bundle,{...active,receipt,repairReceipt});
-  if(next.revision<=Math.max(prior.revision,contractApproval.revision??0))return null;
-  const canonical=value=>object(value)?Object.fromEntries(Object.keys(value).sort()
-    .map(key=>[key,canonical(value[key])])):value;
-  const repairsEqual=JSON.stringify(canonical(prior.repairs))===JSON.stringify(canonical(next.repairs));
-  const wire=['path',...common,'limit','lineField'];
-  if(!repairsEqual || Boolean(prior.production)!==Boolean(next.production) ||
-      prior.production&&gridNames.some(grade=>wire.some(key=>
-        prior.production.routes[grade][key]!==next.production.routes[grade][key])))
-    throw Error('A revisão altera consultas aprovadas. Use a revisão administrativa do posto.');
-  return {contractApproval:{trusted:active.trusted,bundle:update.bundle,revision:next.revision},
-    ...(receipt?{native3028:receipt}:{}),...(repairReceipt?{native3012:repairReceipt}:{})};
 }

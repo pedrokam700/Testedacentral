@@ -1,6 +1,6 @@
 # Revisar e distribuir contratos de leitura do MES
 
-A equipe responsável pela integração revisa as evidências da consulta nativa. O conector usa a revisão privada `f846e63482fff8ccbfb7c90dbe44074de56ab125` de MES-MULTIOPPO e exige a impressão digital do catálogo registrada em `bridge/contracts.mjs`. Revisão de contrato e versão da Central seguem ciclos separados.
+A equipe responsável pela integração revisa as evidências da consulta nativa. O conector usa a revisão privada `f846e63482fff8ccbfb7c90dbe44074de56ab125` de MES-MULTIOPPO e exige a impressão digital do catálogo registrada em `bridge/contracts.mjs`. A equipe distribui a revisão junto da atualização privada da Central.
 
 ## Evidência necessária
 
@@ -22,25 +22,19 @@ Para qualquer uma dessas duas grades, uma revisão assinada em modo `single` com
 
 Para o protocolo compacto observado da 3012, use `wire: "compact-factory-v1"` apenas com POST JSON revisado. O leitor converte os limites para o horário da fábrica e aplica os dois parâmetros fixos observados. Os nomes dos filtros vêm dos metadados privados revisados, sem incorporar os valores das consultas.
 
-## Assinatura
+## Distribuição e migração
 
-Na máquina da equipe responsável, fora do diretório Git, crie uma chave de revisão com Node.js 24. Envie a impressão digital por um canal distinto do pacote. Preserve a chave privada no armazenamento da equipe. Os caminhos abaixo são exemplos locais de arquivos.
+O JSON privado contém `protocol`, com as definições revisadas, e `native3028` e `native3012`, com os recibos minimizados das consultas incluídas. Remova o campo `review` reservado à revisão legada. Registre a revisão crescente e o SHA-256 dos bytes no módulo `bridge/protocol-release.mjs`. A revisão de código valida o protocolo e o digest. O conteúdo privado segue pelo canal autorizado da equipe.
 
 ```text
-node sign-contracts.mjs init chave-privada.json
-node sign-contracts.mjs sign chave-privada.json contrato-revisado.json contratos-assinados.json
+node package-windows.mjs RUNTIME ZIP_PRIVADO PROTOCOLO_PRIVADO_JSON
 ```
 
-Ao atualizar um posto, passe a impressão digital já aprovada como último argumento de `sign`. O assinador confere essa identidade e verifica a assinatura com a chave pública antes de entregar o arquivo.
+Na branch de distribuição, publique em `migracao-api/releases/windows/COMMIT.json` os campos `revision`, `manifestSha256` e `zipSha256` informados pelo empacotamento. Antes de extrair e executar um ZIP, confira seu SHA-256 contra o registro obtido diretamente do canal oficial. O atualizador verifica o manifesto pelo mesmo canal e compara os arquivos antes de trocar o conector. O conteúdo privado fica indisponível no HTTP local.
 
-Envie apenas `contratos-assinados.json` ao posto. O conector confere assinatura, versão, catálogo, diagnóstico da tela e campos aceitos. **Desativar contratos** revoga a aprovação local imediatamente. A reinstalação exige uma revisão maior assinada pela mesma chave. Para trocar a chave por decisão da equipe, remova e instale novamente a extensão no perfil dedicado e confirme a nova impressão digital.
+A extensão conserva o catálogo e as permissões existentes. Confere a revisão distribuída, o catálogo, os recibos e o escopo aprovado na migração. Um posto desativado só volta a usar as consultas revisadas pela ação explícita no próprio conector. Quem já migrou continua usando as definições distribuídas, sem a chave de revisão antiga. O pacote legado permanece armazenado para compatibilidade com a instalação anterior. A Central e o A-MES funcionam com as credenciais e permissões normais do posto.
 
-### Entrega junto da atualização Windows
-
-A equipe pode passar um JSON privado como terceiro argumento do empacotador, depois do runtime e do caminho do ZIP. O JSON contém `bundle`, com o contrato assinado, e opcionalmente `native3028` e `native3012`, com os recibos sanitizados. Use apenas no ZIP privado. O HTTP local não serve a pasta da extensão.
-
-No perfil já aprovado, o conector verifica a assinatura com a chave existente, confere o catálogo e os recibos e só aplica uma revisão crescente. A entrega automática conserva as rotas, filtros, limites e consultas já autorizados. Pode atualizar o modo de paginação e o envelope aprovados em cada grade. Uma rejeição mantém o contrato anterior ativo. A entrega comum respeita a desativação local e não estabelece uma chave nova. A primeira aprovação continua sob responsabilidade administrativa. [Custódia e recuperação](ADR-002.md)
-
+Um distribuidor que precise mover o posto para outro canal deve estabelecer a confiança nesse canal antes da troca. A equipe controla quem pode aprovar revisões na branch oficial. [Decisão de arquitetura](ADR-002.md)
 ## Revisão com as capturas HTTP
 
 A equipe lê os metadados privados de todas as páginas e ignora status 0 como prova de formato ou completude. Cruzar o método, Content-Type, tipos do corpo e o envelope com os recibos nativos. O leitor JSON 3028 gera `_dc` na URL. Os campos opcionais de ocorrência e reparo continuam opcionais na importação. Os limites da produção, das falhas, das PCBAs e do detalhamento permanecem independentes.

@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import {cp,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {catalogDigest,encode,fingerprint} from '../bridge/contracts.mjs';
+import {protocolFile,reviewedProtocol} from '../bridge/protocol-release.mjs';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 let queries=0;
@@ -47,7 +49,13 @@ try{
     const signature=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,data));
     return {key,data:encode(data),signature:encode(signature)};
   }
-  await writeFile(join(extension,'contract-update.json'),JSON.stringify({bundle:await signed(2)}));
+  const protocol=JSON.stringify({protocol:{format:'central-api-contracts-v1',catalogDigest,revision:2,repairs},
+    native3012:repairReceipt});
+  await writeFile(join(extension,protocolFile),protocol);
+  const releaseModule=join(extension,'protocol-release.mjs');
+  const releaseSource=await readFile(releaseModule,'utf8');
+  await writeFile(releaseModule,releaseSource.replace('revision:'+reviewedProtocol.revision,'revision:2')
+    .replace(reviewedProtocol.sha256,createHash('sha256').update(protocol).digest('hex')));
   context=await chromium.launchPersistentContext(join(scratch,'profile'),{channel:'chromium',headless:true,
     args:['--disable-extensions-except='+extension,'--load-extension='+extension]});
   const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
@@ -72,10 +80,10 @@ try{
     postMessage({channel:'central-api-read',id,operation:'materials',filters:{sn:'LAB-SN'}},location.origin);
   }));
   assert.deepEqual(await send(),{rows:[{sn:'LAB-SN'}]});
-  assert.equal(await worker.evaluate(async()=>{
-    const {contractApproval}=await chrome.storage.local.get('contractApproval');
-    return contractApproval.revision;
-  }),2);
+  assert.deepEqual(await worker.evaluate(async()=>{
+    const {contractApproval,protocolState}=await chrome.storage.local.get(['contractApproval','protocolState']);
+    return [contractApproval.revision,protocolState.revision];
+  }),[1,2]);
 
   await mes.reload();
   assert.deepEqual(await send(),{rows:[{sn:'LAB-SN'}]});
@@ -84,7 +92,7 @@ try{
   await mes.goto(origin+'/asymes/login');
   assert.equal((await send()).code,'mes-login');
   assert.equal(queries,2);
-  console.log('Manifest V3: contrato assinado atualizado no perfil, receptor recuperado e login expirado recusado.');
+  console.log('Manifest V3: definições distribuídas migradas no perfil, receptor recuperado e login expirado recusado.');
 }finally{
   await context?.close();
   await new Promise(resolve=>server.close(resolve));

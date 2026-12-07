@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {parseFirebaseSetup,pilotRules} from '../firebase-setup.mjs';
-import {catalogDigest,encode,fingerprint,stageReleaseContract,verifyContracts} from '../bridge/contracts.mjs';
+import {catalogDigest,encode,fingerprint,verifyContracts} from '../bridge/contracts.mjs';
+import {decodeProtocolRelease,resolveProtocol} from '../bridge/protocol-release.mjs';
+import {requirePublishedManifest} from '../release-verification.mjs';
 
 const config={apiKey:'AIza'+'test_key__'.repeat(4),projectId:'example-api-testing',
   authDomain:'example-api-testing.firebaseapp.com',appId:'1:1234567890:web:0123456789abcdef',
@@ -20,6 +25,25 @@ test('setup accepts Firebase web snippets and confines the bootstrap profile to 
   assert.equal(pilotRules('request.auth.uid == BOOTSTRAP_UID && email == BOOTSTRAP_EMAIL',{
     bootstrapUid:'user-only',adminEmail:'test@example.com'
   }),'request.auth.uid == "user-only" && email == "test@example.com"');
+});
+
+test('the private Windows update requires an official manifest of the exact revision',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'central-release-proof-'));
+  const manifest='{"edition":"API"}';
+  const revision='a'.repeat(40);
+  const manifestSha256=createHash('sha256').update(manifest).digest('hex');
+  try{
+    await writeFile(join(directory,'MANIFEST.json'),manifest);
+    await requirePublishedManifest(directory,revision,async (url,options)=>{
+      assert.match(url,new RegExp('/pedrokam700/Testedacentral/.*/'+revision+'\\.json$'));
+      assert.equal(options.redirect,'error');
+      return Response.json({revision,manifestSha256});
+    });
+    await assert.rejects(requirePublishedManifest(directory,revision,async()=>Response.json({revision,
+      manifestSha256:'0'.repeat(64)})),/não corresponde/);
+    await assert.rejects(requirePublishedManifest(directory,revision,async()=>new Response(null,{status:404})),/canal oficial/);
+    await assert.rejects(requirePublishedManifest(directory,'other'),/Revisão/);
+  }finally{await rm(directory,{recursive:true,force:true});}
 });
 
 test('only a signed catalog-bound profile that matches the native proxies is enabled',async()=>{
@@ -68,16 +92,19 @@ test('only a signed catalog-bound profile that matches the native proxies is ena
   await assert.rejects(verifyContracts(await signed(probe),options),/incompatível/);
 
   const existing={profile,native3028:native,native3012:repairReceipt,contractApproval:{bundle:revised,revision:7,trusted}};
-  const newer=await signed({...reviewed,revision:8});
-  const accepted=await stageReleaseContract({bundle:newer},existing);
-  assert.equal(accepted.contractApproval.revision,8);
-  assert.equal(await stageReleaseContract({bundle:newer},{...existing,...accepted}),null);
-  assert.equal(await stageReleaseContract({bundle:revised},{...existing,...accepted}),null);
-  assert.equal(await stageReleaseContract({bundle:newer},{...existing,contractApproval:{trusted,bundle:null}}),null);
-  await assert.rejects(stageReleaseContract({bundle:{...newer,signature:revised.signature}},existing),/adulterado|alterado|inválida/);
-  const missingSource=await signed({...reviewed,revision:8,repairs:undefined});
-  await assert.rejects(stageReleaseContract({bundle:missingSource},existing),/altera consultas/);
-  const newKey=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
-  const otherPublic=encode(new Uint8Array(await crypto.subtle.exportKey('raw',newKey.publicKey)));
-  await assert.rejects(stageReleaseContract({bundle:{...newer,key:otherPublic}},existing),/chave diferente/);
+  const bytes=Buffer.from(JSON.stringify({protocol:{...reviewed,revision:8},native3028:native,native3012:repairReceipt}));
+  const pin={revision:8,sha256:createHash('sha256').update(bytes).digest('hex')};
+  const release=await decodeProtocolRelease(bytes,pin);
+  assert.equal((await resolveProtocol(null,existing)).approval.revision,7);
+  assert.deepEqual((await resolveProtocol(release,existing)).state,{revision:8,disabled:false});
+  assert.equal((await resolveProtocol(release,{profile,protocolState:{revision:8}})).approval.revision,8);
+  assert.equal((await resolveProtocol(release,{profile})).approval.revision,8);
+  assert.equal(await resolveProtocol(release,{profile,protocolState:{revision:8,disabled:true}}),null);
+  assert.equal(await resolveProtocol(release,{...existing,contractApproval:{trusted,bundle:null}}),null);
+  assert.equal((await resolveProtocol(release,{profile,protocolState:{revision:8,disabled:true}},{enable:true})).state.disabled,false);
+  assert.equal(await resolveProtocol(null,{...existing,protocolState:{revision:8}}),null);
+  assert.equal(await resolveProtocol(release,{profile:{...profile,catalogDigest:'unexpected'}}),null);
+  await assert.rejects(decodeProtocolRelease(Buffer.concat([bytes,Buffer.from(' ')]),pin),/divergem/);
+  await assert.rejects(resolveProtocol(release,{...existing,protocolState:{revision:9}}),/anterior/);
+  await assert.rejects(resolveProtocol({...release,protocol:{...reviewed,revision:8,repairs:undefined}},existing),/escopo/);
 });

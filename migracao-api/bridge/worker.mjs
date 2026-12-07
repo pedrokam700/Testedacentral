@@ -1,27 +1,42 @@
 import {inspect3028} from './inspect-3028.mjs';
 import {operations,gridNames} from './allowed.mjs';
-import {stageReleaseContract,verifyContracts} from './contracts.mjs';
+import {decodeProtocolRelease,protocolFile,resolveProtocol} from './protocol-release.mjs';
 import {nativeTraffic} from './native-traffic.mjs';
 import {hostPattern,inspectMesSession,mesTabs,sendMesQuery,withMesTab} from './mes-session.mjs';
 
 const central='http://127.0.0.1:8876/Central-de-Controle-/';
 const settings=chrome.runtime.getURL('config.html');
 let busy=false;
-let pendingRelease;
-function applyReleaseContract(){
-  return pendingRelease??=(async()=>{
-    const response=await fetch(chrome.runtime.getURL('contract-update.json'),{cache:'no-store'}).catch(()=>null);
-    if(!response?.ok)return null;
+const protocolKeys=['profile','contractApproval','native3028','native3012','protocolState'];
+let distributedProtocol;
+const getRelease=()=>distributedProtocol??=fetch(chrome.runtime.getURL(protocolFile))
+  .then(response=>response.ok?response.arrayBuffer():null,()=>null)
+  .then(bytes=>bytes?decodeProtocolRelease(bytes):null);
+let pendingApproval=Promise.resolve();
+function stationProtocol(action='read'){
+  const operation=pendingApproval.then(async()=>{
+    const station=await chrome.storage.local.get(protocolKeys);
+    if(action==='disable'){
+      const revision=station.protocolState?.revision??station.contractApproval?.revision??0;
+      await chrome.storage.local.set({protocolState:{revision,disabled:true}});
+      return {};
+    }
+    const enable=action==='enable';
+    let release,releaseNote,selected;
     try{
-      const raw=await response.text();
-      if(raw.length>72000)throw Error('Contrato grande demais.');
-      const keys=['profile','contractApproval','native3028','native3012'];
-      const current=await chrome.storage.local.get(keys);
-      const patch=await stageReleaseContract(JSON.parse(raw),current);
-      if(patch)await chrome.storage.local.set(patch);
-      return null;
-    }catch{return 'A atualização do contrato não foi aplicada. O contrato anterior foi preservado.';}
-  })();
+      release=await getRelease();
+      selected=await resolveProtocol(release,station,{enable});
+    }catch{
+      releaseNote='As definições desta versão não foram aplicadas. Confira a atualização da Central.';
+      if(!enable)selected=await resolveProtocol(null,station).catch(()=>null);
+    }
+    if(selected?.managed && (station.protocolState?.revision!==selected.state.revision || station.protocolState.disabled)){
+      await chrome.storage.local.set({protocolState:selected.state});
+    }
+    return {station,release,releaseNote,selected};
+  });
+  pendingApproval=operation.catch(()=>{});
+  return operation;
 }
 
 async function withBrowserMesTab(profile,windowId,background,run) {
@@ -33,17 +48,15 @@ async function withBrowserMesTab(profile,windowId,background,run) {
 const hasPermission=profile=>chrome.permissions.contains({origins:[hostPattern(profile)]});
 
 async function connectorState(windowId){
-  const releaseNote=await applyReleaseContract();
-  const {profile,contractApproval,native3028,native3012}=await chrome.storage.local.get(
-    ['profile','contractApproval','native3028','native3012']);
+  const {station:{profile,contractApproval,protocolState},release,releaseNote,selected}=await stationProtocol();
   if(!profile)return {catalog:false,permission:false,contract:'pending',session:'unconfigured'};
   const permission=await hasPermission(profile);
-  const approval=contractApproval?.bundle?await verifyContracts(contractApproval.bundle,
-    {trusted:contractApproval.trusted,profile,receipt:native3028,repairReceipt:native3012}).catch(()=>null):null;
+  const approval=selected?.approval;
   const session=permission?await inspectMesSession(chrome,profile,windowId):'permission';
   return {catalog:true,permission,session,production:!!approval?.production,repairs:!!approval?.repairs,
-    contract:approval?'active':contractApproval?.bundle?'invalid':contractApproval?.trusted?'disabled':'pending',
-    revision:approval?.revision??null,hasTrustedKey:!!contractApproval?.trusted,releaseNote};
+    contract:approval?'active':protocolState?.disabled||contractApproval?.trusted&&!contractApproval.bundle?'disabled':
+      protocolState||contractApproval?.bundle?'invalid':'pending',
+    revision:approval?.revision??null,managed:!!release||!!protocolState,releaseNote};
 }
 
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
@@ -54,7 +67,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     ['3012','3028'].includes(message.view);
   const traffic=message?.type==='traffic-mes' && sender.url===settings && Number.isSafeInteger(message.windowId) &&
     ['start','finish'].includes(message.action);
-  const manage=sender.url===settings && ['install-contracts','disable-contracts'].includes(message?.type);
+  const manage=sender.url===settings && ['enable-protocol','disable-contracts'].includes(message?.type);
   if(sender.url===settings && Number.isSafeInteger(message?.windowId) &&
      ['connector-state','connector-open-mes'].includes(message.type)){
     (async()=>{
@@ -76,26 +89,20 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if (!passive&&busy)throw Object.assign(Error('O conector está ocupado com outra leitura ou diagnóstico do A-MES.'),{code:'mes-busy'});
     if(!passive)busy=true;
     try {
-      await applyReleaseContract();
-      const {profile,contractApproval,native3028,native3012}=await chrome.storage.local.get(['profile','contractApproval','native3028','native3012']);
+      const {profile,native3028,native3012}=await chrome.storage.local.get(protocolKeys);
       if(manage){
         if(message.type==='disable-contracts'){
-          if(contractApproval)await chrome.storage.local.set({contractApproval:{...contractApproval,bundle:null}});
+          await stationProtocol('disable');
           return {ok:true};
         }
-        const trusted=contractApproval?.trusted||message.trusted;
-        if(!/^[a-f0-9]{64}$/.test(trusted||'') || message.trusted && message.trusted!==trusted)
-          throw Error('Confira a impressão digital da chave da equipe por um canal separado.');
-        const validated=await verifyContracts(message.bundle,{trusted,profile,receipt:native3028,repairReceipt:native3012});
-        if(validated.revision<=(contractApproval?.revision||0))throw Error('Use uma revisão mais recente do pacote.');
-        await chrome.storage.local.set({contractApproval:{trusted,bundle:message.bundle,revision:validated.revision}});
-        return {ok:true,revision:validated.revision};
+        if(!profile || !await hasPermission(profile))throw Error('Autorize o endereço do A-MES antes de ativar as consultas.');
+        const {selected,releaseNote}=await stationProtocol('enable');
+        if(!selected?.managed)throw Error(releaseNote||'Instale uma versão da Central com as definições revisadas.');
+        return {ok:true,revision:selected.approval.revision};
       }
       let approval;
-      if(contractApproval?.bundle && (traffic||(proof||background)&&['capabilities','grid-3028','repairs'].includes(message.operation))){
-        approval=await verifyContracts(contractApproval.bundle,{
-          trusted:contractApproval.trusted,profile,receipt:native3028,repairReceipt:native3012
-        }).catch(()=>null);
+      if(traffic||(proof||background)&&['capabilities','grid-3028','repairs'].includes(message.operation)){
+        approval=(await stationProtocol()).selected?.approval;
       }
       if ((proof||background) && message.operation==='capabilities') {
         const permission=profile?await hasPermission(profile):false;
