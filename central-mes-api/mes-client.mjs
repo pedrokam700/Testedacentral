@@ -62,7 +62,26 @@ export function createMesClient({profile, fetcher = fetch}) {
     return data;
   }
 
-  return {async query(operation, filters = {}) {
+  async function shiftCatalog() {
+    const limit = routes.shifts[2];
+    const read = number => page(profile.paths.shifts, 'json', {page: number, start: (number - 1) * limit, limit});
+    const first = await read(1);
+    const rows = first.list === null && first.total === 0 ? [] : first.list;
+    if (!Array.isArray(rows) || rows.length > limit || rows.some(row =>
+        typeof row?.key1 !== 'string' || !row.key1.trim() || row.key1.length > 160)) {
+      throw Error('O seletor nativo não comprovou os códigos de turno.');
+    }
+    if (Object.hasOwn(first, 'total')) {
+      if (!Number.isSafeInteger(first.total) || first.total < rows.length) {
+        throw Error('O seletor nativo retornou um total de turnos inconsistente.');
+      }
+      return {rows, complete: first.total === rows.length};
+    }
+    const next = await read(2).catch(() => null);
+    return {rows, complete: Array.isArray(next?.list) && next.list.length === 0 && !Object.hasOwn(next, 'total')};
+  }
+
+  return {shiftCatalog, async query(operation, filters = {}) {
     if (!Object.hasOwn(routes, operation)) throw Error('Consulta indisponível.');
     const [field, format, limit] = routes[operation];
     const path = profile.paths[operation];

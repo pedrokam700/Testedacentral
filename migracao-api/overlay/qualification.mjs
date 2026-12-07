@@ -1,6 +1,7 @@
 import {networkMessage} from './network-state.mjs';
 import {createProductionCollector} from './production-capture.mjs';
 import {projectRepairs,repairWindows} from './repairs.mjs';
+import {observedShifts} from './sn-investigation.mjs';
 
 export const checks={
   runtime:'Revisão da Central e versão carregada no Edge',
@@ -147,16 +148,15 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
     return received.length?'verified':'empty';
   },'A 3022 não comprovou a resposta do SN consultado.');
   await check('debug',async()=>{
-    const shifts=[...new Set(rows(await read('shifts',{})).map(row=>row.key1))];
-    if(!shifts.length || shifts.length>20 || !shifts.every(shift=>typeof shift==='string' && shift))
-      throw Error('Turnos inválidos.');
+    const {codes:shifts,complete}=observedShifts(await read('shifts',{}));
+    if(!shifts.length || shifts.length>20)throw Error('Turnos inválidos.');
     let found=false;
     for(const shift of shifts){
       const history=rows(await read('debug',{sn,shift}));
       if(history.some(row=>!match(row.lotId,sn)||!/^\d+$/.test(String(row.defectHistSeq))))throw Error('Escopo.');
       found ||= history.length>0;
     }
-    return found?'verified':'empty';
+    return complete?(found?'verified':'empty'):'pending';
   },'A 2114 não comprovou os turnos ou a sequência para o SN. Uma sequência válida não estabelece a hora da falha.');
   await verifyProduction();
   return report;

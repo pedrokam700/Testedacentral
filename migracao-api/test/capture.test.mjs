@@ -126,6 +126,32 @@ test('3028 distinguishes missing lists with zero and positive totals without acc
   assert.deepEqual((await read('summary',request)).rows,[]);
 });
 
+test('2114 uses observed shifts without declaring a repeated or unconfirmed selector complete',async()=>{
+  const {createMesClient}=await import('../../central-mes-api/mes-client.mjs');
+  const profile={paths:{shifts:'/service/ShiftFixture.json'}};
+  const first={list:[{key1:'FIXTURE_A'},{key1:'FIXTURE_B'}]};
+  const calls=[];
+  let pages=[];
+  const client=createMesClient({profile,fetcher:async(_url,{body})=>{
+    const params=JSON.parse(body);
+    calls.push(params);
+    const data=pages[params.page-1];
+    if(data instanceof Error)throw data;
+    return Response.json({success:true,msgcode:'CMN-0000',...data});
+  }});
+  pages=[first,first];
+  assert.deepEqual(await client.shiftCatalog(),{rows:first.list,complete:false});
+  assert.deepEqual(calls,[{page:1,start:0,limit:100},{page:2,start:100,limit:100}]);
+  pages=[first,{list:[]}];
+  assert.equal((await client.shiftCatalog()).complete,true);
+  pages=[first,Error('transport unavailable')];
+  assert.deepEqual(await client.shiftCatalog(),{rows:first.list,complete:false});
+  pages=[{list:first.list,total:2}];
+  assert.deepEqual(await client.shiftCatalog(),{rows:first.list,complete:true});
+  pages=[{list:first.list,total:1}];
+  await assert.rejects(client.shiftCatalog(),/total de turnos inconsistente/);
+});
+
 test('3012 diagnosis skips throwing ExtJS proxies, resolves only the unique visible match',()=>{
   const path='/asymes/service/RepairFixture.json';
   const target={isVisible:()=>true,getStore:()=>({pageSize:100,proxy:{url:path,

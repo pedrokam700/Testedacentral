@@ -1,6 +1,6 @@
 import {factoryWallMinute} from '../data/history.mjs';
 import {boardMountings} from './mounting-3074.mjs';
-import {projectPassages,projectDebug,exactLinks} from './sn-investigation.mjs';
+import {projectPassages,projectDebug,exactLinks,observedShifts} from './sn-investigation.mjs';
 
 const text=value=>typeof value==='string'||typeof value==='number'?String(value).trim():'';
 function clock(value){
@@ -52,7 +52,7 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
         return await checkpoint(JSON.stringify([op,filters]),async()=>{
           const data=await query(op,filters,{signal});
           if(!Array.isArray(data?.rows))throw Error('Lista indisponível.');
-          return data.rows;
+          return op==='shifts'?{rows:data.rows,complete:data.complete===true}:data.rows;
         });
       } catch(error){
         signal.throwIfAborted();
@@ -60,9 +60,10 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
         return null;
       }
     };
-    const shifts=sources.includes('debug')?await read('shifts',{}):[];
-    const shiftCodes=unique((shifts||[]).map(row=>text(row.key1)).filter(Boolean));
-    if(sources.includes('debug')&&(!shiftCodes.length||shiftCodes.length>maxShifts))warnings.push('2114 · cobertura parcial de turnos.');
+    const shifts=sources.includes('debug')?await read('shifts',{}):null;
+    const {codes:shiftCodes,complete:shiftCoverage}=observedShifts(shifts);
+    if(sources.includes('debug')&&(!shiftCoverage||!shiftCodes.length||shiftCodes.length>maxShifts))
+      warnings.push('2114 · cobertura parcial de turnos.');
     const seenDebug=new Map();
     async function debug(sn){
       if(seenDebug.has(sn))return seenDebug.get(sn);

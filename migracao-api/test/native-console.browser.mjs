@@ -251,6 +251,19 @@ try {
     {start_at:'2026-12-01T07:00:00',end_at:'2026-12-08T06:59:59'},
     {start_at:'2026-12-08T07:00:00',end_at:'2026-12-09T07:00:00'}
   ]},denied:{state:'untested',materials:'untested',repairBeforeProduction:false,calls:[]}});
+  const observedDebug=await page.evaluate(async()=>{
+    const {createSnInvestigator}=await import('./ames/api-migration/sn-investigation.mjs');
+    const sn='TEST-BOARD';
+    const read=createSnInvestigator(async(operation,filters)=>{
+      if(operation==='shifts')return {rows:[{key1:'KNOWN'}],complete:false};
+      if(operation==='debug'&&filters.shift==='KNOWN')return {rows:[{lotId:sn,defectHistSeq:4,defectCode:'F-TEST'}]};
+      return {rows:[]};
+    });
+    const result=await read({sn},{signal:new AbortController().signal,checkpoint:(_key,load)=>load()});
+    return {status:result.trace_2114.status,sequence:result.api_evidence.debug[0].hist_seq,
+      complete:result.api_evidence.debug_complete,warning:result.warnings.some(item=>item.includes('cobertura integral'))};
+  });
+  assert.deepEqual(observedDebug,{status:'partial',sequence:'4',complete:false,warning:true});
   await page.evaluate(()=>{
     addEventListener('message',event=>{
       if(event.data?.channel!=='central-api-read'||['production','capabilities'].includes(event.data.operation))return;

@@ -9,6 +9,12 @@ const stamp=value=>{
 
 export const exactLinks=(rows,{sn,code})=>rows.filter(row=>txt(row.sn)===sn && txt(row.matId)===code);
 
+export function observedShifts(value){
+  const rows=Array.isArray(value)?value:value?.rows;
+  const codes=Array.isArray(rows)?rows.map(row=>txt(row?.key1)).filter(Boolean):[];
+  return {codes:[...new Set(codes)],complete:value?.complete===true};
+}
+
 export function projectPassages(rows,sn) {
   return rows.filter(row=>!txt(row.lotId) || txt(row.lotId)===sn).map(row=>({
     pcba_sn:sn,hist_seq:row.histSeq ?? null,operation_code:txt(row.workingOperCode),
@@ -64,7 +70,7 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
       try{return await checkpoint(key,async()=>{
         const data=await read(op,filters,{signal});
         if(!Array.isArray(data?.rows))throw Error('Lista não confirmada.');
-        return data.rows;
+        return op==='shifts'?{rows:data.rows,complete:data.complete===true}:data.rows;
       });}
       catch(error){
         signal.throwIfAborted();
@@ -78,12 +84,12 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
     const boardLinks=materialRows?.filter(row=>txt(row.autCmf2)===sn && txt(row.sn)!==sn && txt(row.sn) && txt(row.matId))||[];
     const isComponent=lookup_mode==='component'||(!ownBoard && exact.length>0 && boardLinks.length===0);
     const process=isComponent?null:await call('process',{sn});
-    const shifts=await call('shifts',{});
-    const keys=[...new Set((shifts||[]).map(r=>txt(r.key1)).filter(Boolean))];
+    const {codes:keys,complete:shiftCoverage}=observedShifts(await call('shifts',{}));
+    if(!shiftCoverage||!keys.length)warnings.push('2114 · a lista de turnos não comprovou cobertura integral.');
     if(keys.length>maxShifts)warnings.push('2114 · parte dos turnos excede o limite de consulta.');
     const debug=async(board)=>{
       const rows=[];
-      let complete=keys.length>0 && keys.length<=maxShifts;
+      let complete=shiftCoverage && keys.length>0 && keys.length<=maxShifts;
       for(const shift of keys.slice(0,maxShifts)){
         const result=await call('debug',{sn:board,shift});
         if(result)rows.push(...result);

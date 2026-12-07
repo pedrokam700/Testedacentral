@@ -32,7 +32,9 @@ function onMesMessage(message,sender,reply){
       const reader=createProductionReader(message.reviewed,{origin:location.origin,fetcher});
       return reader(message.filters.grade,message.filters.params);
     }
-    return {rows:await createMesClient({profile,fetcher}).query(message.operation,message.filters)};
+    const client=createMesClient({profile,fetcher});
+    if(message.operation==='shifts')return client.shiftCatalog();
+    return {rows:await client.query(message.operation,message.filters)};
   }
   reading=true;
   async function checkedRead(){
