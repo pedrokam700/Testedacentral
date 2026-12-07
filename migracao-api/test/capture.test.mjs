@@ -107,6 +107,25 @@ test('reviewed nonpaginated grades accept absent total and retain divergent legi
   await assert.rejects(createProductionCollector(read,schema)(period),/resposta sem prova/);
 });
 
+test('3028 distinguishes missing lists with zero and positive totals without accepting either',async()=>{
+  const {createProductionReader}=await import('../overlay/production-http.mjs');
+  const approved=Object.fromEntries(grades.map(grade=>[grade,{approved:true,path:'/asymes/service/'+grade+'.json',
+    method:'POST',encoding:'json',root:'items',total:'count',pageParam:'page',startParam:'start',limitParam:'limit'}]));
+  let payload={};
+  const read=createProductionReader(approved,{origin:'http://mes.fixture.test',fetcher:async()=>
+    Response.json({success:true,msgcode:'CMN-0000',...payload})});
+  const request={lineId,dateFrom:'20260401',dateTo:'20260402',startTimeZone:'07',endTimeZone:'07',
+    area:'TA',productionType:'LC',procstep:'1',page:1,start:0,limit:10};
+  payload={count:0};
+  await assert.rejects(read('summary',request),/lista ausente, total zero/);
+  payload={count:14};
+  await assert.rejects(read('summary',request),/lista ausente, total inteiro positivo/);
+  payload={count:0,items:[]};
+  assert.deepEqual((await read('summary',request)).rows,[]);
+  payload={count:0,items:null};
+  assert.deepEqual((await read('summary',request)).rows,[]);
+});
+
 test('3012 diagnosis skips throwing ExtJS proxies, resolves only the unique visible match',()=>{
   const path='/asymes/service/RepairFixture.json';
   const target={isVisible:()=>true,getStore:()=>({pageSize:100,proxy:{url:path,

@@ -64,9 +64,11 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
         route.pagination==='probe' && (rows.length>limit || Object.hasOwn(data,'total'))) ||
         !withoutTotal && (!Number.isSafeInteger(total) || total<0)){
       const kind=value=>value===undefined?'ausente':value===null?'nulo':Array.isArray(value)?'lista':typeof value;
+      const totalKind=Number.isSafeInteger(total)?(total===0?'zero':total>0?'inteiro positivo':'inteiro negativo'):
+        typeof total==='number'?'numérico inválido':kind(total);
       const detail=withoutTotal?(Object.hasOwn(data,'total')?'total inesperado':
         Array.isArray(rows)?'lista fora dos limites da página':'lista '+kind(rows)):
-        'lista '+kind(rows)+', total '+kind(total);
+        'lista '+kind(rows)+', total '+totalKind;
       throw Error(grade+' · envelope inválido ('+detail+').');
     }
     return {request,total,rows};

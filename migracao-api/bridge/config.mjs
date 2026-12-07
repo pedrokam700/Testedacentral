@@ -128,7 +128,7 @@ for(const action of ['start','finish']){
       link.download='mes-metadados-http-privados.json';
       link.click();
       setTimeout(()=>URL.revokeObjectURL(link.href),10000);
-      status.textContent='Metadados HTTP salvos sem valores do MES. Use o canal privado da equipe.';
+      status.textContent='Metadados HTTP salvos sem registros do MES. Use o canal privado da equipe.';
     }catch(error){status.textContent=error.message;}
   };
 }

@@ -41,7 +41,7 @@ export function mountProof(root,store) {
   download.hidden=true;
   const status=document.createElement('p');
   status.setAttribute('role','status');
-  status.textContent='A verificação usa a linha e o período selecionados. O SN permite testar também histórico, processo, reparos e rastreabilidade.';
+  status.textContent='A verificação usa a linha e o período selecionados. A 3012 também pode ser verificada pelo período quando o contrato permite. Informe um SN para validar vínculos, processo e histórico.';
   const list=document.createElement('ul');
   form.append(label,button,cancel,download);
   root.append(form,status,list);

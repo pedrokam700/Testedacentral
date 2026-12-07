@@ -65,6 +65,50 @@ test('native observer exports HTTP shape, not form values, serials, headers or c
   }
 });
 
+test('native observer compares page populations only in the same scope without exporting filter values',()=>{
+  let data;
+  class Xhr extends EventTarget{
+    open(){}
+    setRequestHeader(){}
+    send(){
+      this.status=200;
+      this.responseType='json';
+      this.response={success:true,msgcode:'CMN-0000',...data};
+      this.dispatchEvent(new Event('loadend'));
+    }
+  }
+  const path='/asymes/service/ClassFixture.json';
+  globalThis.window={};
+  globalThis.XMLHttpRequest=Xhr;
+  globalThis.location=new URL('http://mes.fixture.test/asymes/home');
+  try{
+    nativeTraffic('start',[path]);
+    const base={lineId:'PRIVATE-LINE',dateFrom:'20261202',dateTo:'20261203',startTimeZone:'07',endTimeZone:'07',
+      prodModel:'PRIVATE-MODEL',limit:2};
+    function request(filters,response){
+      data=response;
+      const xhr=new Xhr();
+      xhr.open('POST',path);
+      xhr.send(JSON.stringify({...base,...filters}));
+    }
+    const rows=[{lotId:'PRIVATE-SN-A',qty:1},{lotId:'PRIVATE-SN-B',qty:2}];
+    request({page:1,start:0},{listTwo:rows});
+    request({page:2,start:2},{listTwo:[...rows].reverse()});
+    request({page:1,start:0,prodModel:'OTHER-PRIVATE-MODEL'},{listTwo:rows});
+    request({page:1,start:0},{total:0});
+    const {entries}=nativeTraffic('finish');
+    assert.deepEqual(entries[1].transfer,{page:{page:2,start:2,limit:2},hasLine:true,hasModel:true,
+      businessSuccess:true,total:'undefined',lists:{listTwo:{rows:2,samePopulationAs:1}}});
+    assert.deepEqual(entries[2].transfer.lists.listTwo,{rows:2});
+    assert.deepEqual(entries[3].transfer.lists,{});
+    assert.equal(entries[3].transfer.total,'zero');
+    assert.doesNotMatch(JSON.stringify(entries),/PRIVATE|20261202|20261203/);
+  }finally{
+    nativeTraffic('finish');
+    delete globalThis.window;delete globalThis.XMLHttpRequest;delete globalThis.location;
+  }
+});
+
 test('3012 retries one interrupted response without skipping or duplicating pages',async()=>{
   const offsets=[];
   let fail=true;

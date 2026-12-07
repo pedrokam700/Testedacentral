@@ -1,15 +1,38 @@
 import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {extname} from 'node:path';
 const {chromium}=createRequire(import.meta.url)('playwright');
 import assert from 'node:assert/strict';
 
-const root='http://127.0.0.1:8876/Central-de-Controle-/';
-const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined});
+const dist=new URL('../dist/',import.meta.url);
+const build=JSON.parse(await readFile(new URL('api-build.json',dist),'utf8'));
+const mount='/Central-de-Controle-/';
+const types={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json',
+  '.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
+const server=createServer(async(request,response)=>{
+  const path=new URL(request.url,'http://localhost').pathname;
+  const json=value=>response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(value));
+  if(path==='/central-api-settings.json')return json(null);
+  if(path==='/central-api-runtime.json')return json({edition:'Central-API',setup:true,revision:build.apiRevision,
+    extensionVersion:build.extensionVersion,schedule:false,scheduleAvailable:false});
+  if(!path.startsWith(mount)||!/^[\w./-]+$/.test(path)||path.includes('..'))return response.writeHead(404).end();
+  const file=path===mount?path+'index.html':path;
+  const bytes=await readFile(new URL(file.slice(1),dist)).catch(()=>null);
+  if(!bytes)return response.writeHead(404).end();
+  return response.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream'}).end(bytes);
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const origin='http://127.0.0.1:'+server.address().port;
+const root=origin+mount;
+let browser;
 try {
+  browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined});
   const context=await browser.newContext({serviceWorkers:'block'});
   const page=await context.newPage();
   const external=[];
   await context.route('**/*',route=>{
-    if (route.request().url().startsWith('http://127.0.0.1:8876/')) return route.continue();
+    if (route.request().url().startsWith(origin+'/')) return route.continue();
     external.push(new URL(route.request().url()).origin);
     return route.abort();
   });
@@ -178,7 +201,7 @@ try {
     assert.equal(await page.locator('[data-console-pane="'+id+'"]').getAttribute('hidden'),null);
   }
   await page.locator('[data-console-view="monitor"]').evaluate(item=>item.click());
-  const runtime=await (await context.request.get('http://127.0.0.1:8876/central-api-runtime.json')).json();
+  const runtime=await (await context.request.get(origin+'/central-api-runtime.json')).json();
   await page.evaluate((extensionVersion)=>{
     addEventListener('message',event=>{
       if(event.data?.channel!=='central-api-read')return;
@@ -195,7 +218,6 @@ try {
   const downloaded=page.waitForEvent('download');
   await diagnostic.click();
   const file=await downloaded;
-  const {readFile}=await import('node:fs/promises');
   const report=JSON.parse(await readFile(await file.path(),'utf8'));
   assert.equal(report.revision,runtime.revision);
   assert.equal(report.checks.runtime.state,'verified');
@@ -206,6 +228,29 @@ try {
   assert.equal(report.checks.production.state,'blocked');
   assert.equal(report.checks.repairs.state,'untested');
   assert.doesNotMatch(JSON.stringify(report),/TAN10101|synthetic-lab-user|"rows"|95%/);
+  const periodRepairs=await page.evaluate(async()=>{
+    const {qualifyPost}=await import('./ames/api-migration/qualification.mjs');
+    const period={line:'TAN10101',start:'2026-12-01T07:00',end:'2026-12-09T07:00'};
+    const result=async repairPeriod=>{
+      const calls=[];
+      const order=[];
+      const report=await qualifyPost({period,sn:'',storage:async()=>{},firebase:async()=>{},
+        runtime:async()=>({revision:'a'.repeat(40),extensionVersion:'0.6.2'}),
+        query:async(operation,filters)=>{
+          order.push(operation);
+          if(operation==='capabilities')return {configured:true,permission:true,repairs:true,repairPeriod,connectorVersion:'0.6.2'};
+          if(operation==='repairs')calls.push(filters);
+          return {rows:[]};
+        }});
+      return {state:report.checks.repairs.state,calls,materials:report.checks.materials.state,
+        repairBeforeProduction:order.includes('repairs')&&order.indexOf('repairs')<order.indexOf('production')};
+    };
+    return {allowed:await result(true),denied:await result(false)};
+  });
+  assert.deepEqual(periodRepairs,{allowed:{state:'empty',materials:'untested',repairBeforeProduction:true,calls:[
+    {start_at:'2026-12-01T07:00:00',end_at:'2026-12-08T06:59:59'},
+    {start_at:'2026-12-08T07:00:00',end_at:'2026-12-09T07:00:00'}
+  ]},denied:{state:'untested',materials:'untested',repairBeforeProduction:false,calls:[]}});
   await page.evaluate(()=>{
     addEventListener('message',event=>{
       if(event.data?.channel!=='central-api-read'||['production','capabilities'].includes(event.data.operation))return;
@@ -415,4 +460,7 @@ try {
   assert.deepEqual(backup,{rejected:true,restored:5,containsNoSerial:true});
   assert.ok(!external.some(origin=>origin.includes(':8765') || /googleapis|firebaseio|firebaseapp/.test(origin)),external.join(', '));
   console.log('Chromium: proteção Firebase, nove telas, histórico canônico, quatro grades 3028, retificação e reaparecimento sintéticos, fila SN e histórico, backup criptografado, isolamento por conta e reabertura IndexedDB.');
-} finally { await browser.close(); }
+} finally {
+  await browser?.close();
+  await new Promise(resolve=>server.close(resolve));
+}

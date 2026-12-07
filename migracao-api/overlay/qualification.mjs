@@ -1,6 +1,6 @@
 import {networkMessage} from './network-state.mjs';
 import {createProductionCollector} from './production-capture.mjs';
-import {projectRepairs} from './repairs.mjs';
+import {projectRepairs,repairWindows} from './repairs.mjs';
 
 export const checks={
   runtime:'Revisão da Central e versão carregada no Edge',
@@ -101,32 +101,41 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
   result('native','pending',native?.production&&native?.repairs
     ? 'As configurações das duas consultas nativas estão registradas no conector. A igualdade dos registros com a mesma linha e janela ainda precisa ser verificada.'
     : 'A comparação dos registros com as grades nativas ainda está pendente.');
-  await check('summary',async()=>{
-    const received=rows(await read('production',{line:period.line,start:period.start,end:period.end}));
-    if(received.some(row=>!match(row.lineId,period.line)))throw Error('Escopo.');
-    return received.length?'verified':'empty';
-  },'O resumo não comprovou a linha solicitada. Confira se há uma única aba autenticada do MES na janela.');
-  if(cap.production)await check('production',async()=>{
-    const collect=createProductionCollector((grade,params)=>read('grid-3028',{grade,params}),cap.production);
-    const {grids}=await collect({...period,mode:'custom'},{signal});
-    return Object.values(grids).some(list=>list.length)?'verified':'empty';
-  },error=>{
-    const grade=/^(summary|classification|grouped|detail) ·/.exec(error?.message||'')?.[1];
-    const label={summary:'resumo',classification:'classificação',grouped:'agrupamento',detail:'detalhamento'}[grade];
-    return (label?'Falha no '+label+'. ':'A leitura não comprovou todas as grades. ')+
-      'Confira escopo, estabilidade e paginação antes de usar o período.';
-  });
-  else result('production','blocked','Instale o contrato assinado e revisado das quatro grades 3028.');
+  async function verifyProduction(){
+    await check('summary',async()=>{
+      const received=rows(await read('production',{line:period.line,start:period.start,end:period.end}));
+      if(received.some(row=>!match(row.lineId,period.line)))throw Error('Escopo.');
+      return received.length?'verified':'empty';
+    },'O resumo não comprovou a linha solicitada. Confira se há uma única aba autenticada do MES na janela.');
+    if(cap.production)await check('production',async()=>{
+      const collect=createProductionCollector((grade,params)=>read('grid-3028',{grade,params}),cap.production);
+      const {grids}=await collect({...period,mode:'custom'},{signal});
+      return Object.values(grids).some(list=>list.length)?'verified':'empty';
+    },error=>{
+      const grade=/^(summary|classification|grouped|detail) ·/.exec(error?.message||'')?.[1];
+      const label={summary:'resumo',classification:'classificação',grouped:'agrupamento',detail:'detalhamento'}[grade];
+      return (label?'Falha no '+label+'. ':'A leitura não comprovou todas as grades. ')+
+        'Confira escopo, estabilidade e paginação antes de usar o período.';
+    });
+    else result('production','blocked','Instale o contrato assinado e revisado das quatro grades 3028.');
+  }
+  if(cap.repairs&&(sn||cap.repairPeriod===true))await check('repairs',async()=>{
+    const scope={start_at:period.start,end_at:period.end,...(sn?{sn}:{})};
+    let found=false;
+    for(const window of repairWindows(scope)){
+      const normalized=await projectRepairs(rows(await read('repairs',window)),window);
+      found ||= normalized.length>0;
+    }
+    return found?'verified':'empty';
+  },'A consulta 3012 não comprovou a resposta para o escopo informado. Confira a sessão, o contrato e os filtros.');
+  else if(!sn)result('repairs','untested',cap.repairs?'O contrato da 3012 exige um SN para validar esta consulta.':
+    'A 3012 pode ser verificada por SN ou por período com um contrato que autorize essa opção.');
+  else result('repairs','blocked','Instale o contrato assinado e revisado da 3012.');
   if(!sn){
-    for(const name of ['repairs','materials','process','debug'])result(name,'untested','Informe um SN conhecido para validar esta consulta.');
+    for(const name of ['materials','process','debug'])result(name,'untested','Informe um SN conhecido para validar esta consulta.');
+    await verifyProduction();
     return report;
   }
-  if(cap.repairs)await check('repairs',async()=>{
-    const scope={sn,start_at:period.start,end_at:period.end};
-    const normalized=await projectRepairs(rows(await read('repairs',scope)),scope);
-    return normalized.length?'verified':'empty';
-  },'A consulta 3012 não comprovou a resposta para o SN e o período. Confira a sessão, o contrato e os filtros.');
-  else result('repairs','blocked','Instale o contrato assinado e revisado da 3012.');
   await check('materials',async()=>{
     const received=rows(await read('materials',{sn}));
     if(received.some(row=>!match(row.sn,sn)&&!match(row.autCmf2,sn)))throw Error('Escopo.');
@@ -149,5 +158,6 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
     }
     return found?'verified':'empty';
   },'A 2114 não comprovou os turnos ou a sequência para o SN. Uma sequência válida não estabelece a hora da falha.');
+  await verifyProduction();
   return report;
 }

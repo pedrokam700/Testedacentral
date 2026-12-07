@@ -74,7 +74,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         return {ok:true,revision:validated.revision};
       }
       let approval;
-      if((proof||background) && contractApproval?.bundle && ['capabilities','grid-3028','repairs'].includes(message.operation)){
+      if(contractApproval?.bundle && (traffic||(proof||background)&&['capabilities','grid-3028','repairs'].includes(message.operation))){
         approval=await verifyContracts(contractApproval.bundle,{
           trusted:contractApproval.trusted,profile,receipt:native3028,repairReceipt:native3012
         }).catch(()=>null);
@@ -117,7 +117,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       const windowId=inspect||traffic?message.windowId:sender.tab.windowId;
       return await withBrowserMesTab(profile,windowId,background,async tab=>{
         if(traffic){
-          const paths=[...Object.values(native3028?.grids||{}).map(grid=>grid.path),
+          const routes=approval?.production?.routes||native3028?.grids||{};
+          const paths=[...Object.values(routes).map(grid=>grid.path),
             ...(profile?.paths?.repairs?['/asymes'+profile.paths.repairs]:[])];
           const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'MAIN',
             func:nativeTraffic,args:[message.action,paths]});

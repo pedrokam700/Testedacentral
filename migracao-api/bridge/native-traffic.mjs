@@ -9,12 +9,35 @@ export function nativeTraffic(action,allowed=[]){
   if(!paths.size||paths.size>5)throw Error('Identifique antes as grades nativas para iniciar a captura.');
   const requestMeta=new WeakMap();
   const entries=[];
+  const populations=[];
   const proto=XMLHttpRequest.prototype;
   const original={open:proto.open,send:proto.send,setRequestHeader:proto.setRequestHeader};
   const safe=value=>/^[A-Za-z_][A-Za-z0-9_]{0,79}$/.test(value)&&
     !/cookie|authorization|session|token|password|passwd|credential|secret/i.test(value);
   const keys=value=>value&&typeof value==='object'&&!Array.isArray(value)?Object.keys(value).filter(safe).sort().slice(0,180):[];
   const kind=value=>value===null?'null':Array.isArray(value)?'array':typeof value;
+  const pagination=['page','start','limit'];
+  const requestNumber=value=>{
+    if(typeof value==='string'&&/^\d{1,6}$/.test(value))value=Number(value);
+    return Number.isSafeInteger(value)&&value>=0&&value<=250000?value:null;
+  };
+  const scopeOf=params=>Object.keys(params).sort().filter(key=>!pagination.includes(key)&&key!=='_dc')
+    .map(key=>[key,params[key]]);
+  function populationOf(rows){
+    if(rows.length>250)return null;
+    let bytes=0;
+    const parts=[];
+    for(const row of rows){
+      if(!row||typeof row!=='object'||Array.isArray(row))return null;
+      const fields=Object.keys(row).sort();
+      if(fields.some(key=>row[key]!==null&&typeof row[key]==='object'))return null;
+      const part=JSON.stringify(fields.map(key=>[key,row[key]]));
+      bytes+=part.length;
+      if(bytes>160000)return null;
+      parts.push(part);
+    }
+    return JSON.stringify(parts.sort());
+  }
   function opened(method,url,...args){
     const output=original.open.call(this,method,url,...args);
     requestMeta.delete(this);
@@ -45,6 +68,13 @@ export function nativeTraffic(action,allowed=[]){
           catch{params=Object.fromEntries(new URLSearchParams(body));data.bodyKind='form';}
         }else if(body instanceof URLSearchParams){params=Object.fromEntries(body);data.bodyKind='form';}
         data.bodyFields=keys(params).map(key=>[key,kind(params[key])]);
+        const page=Object.fromEntries(pagination.flatMap(name=>{
+          const value=requestNumber(params?.[name]);
+          return value===null?[]:[[name,value]];
+        }));
+        const comparable=typeof params?.lineId==='string'&&params.lineId.length>0&&
+          ['dateFrom','dateTo','startTimeZone','endTimeZone'].every(key=>typeof params[key]==='string'&&params[key].length>0);
+        const scope=comparable?JSON.stringify([data.path,data.method,scopeOf(params)]):null;
         this.addEventListener('loadend',()=>{
           if(!active||entries.length>=40)return;
           const record={...data,status:this.status};
@@ -53,6 +83,25 @@ export function nativeTraffic(action,allowed=[]){
             record.responseFields=keys(result).map(key=>[key,kind(result[key])]);
             record.rowFields=Object.fromEntries(keys(result).filter(key=>Array.isArray(result[key])).map(key=>
               [key,keys(result[key][0]).map(field=>[field,kind(result[key][0][field])])]));
+            const transfer={page,hasLine:typeof params?.lineId==='string'&&params.lineId.length>0,
+              hasModel:typeof params?.prodModel==='string'&&params.prodModel.length>0,
+              businessSuccess:result?.success===true&&result?.msgcode==='CMN-0000'&&
+                (result.statusvalue===undefined||String(result.statusvalue)==='0'),
+              total:result?.total===0?'zero':Number.isSafeInteger(result?.total)&&result.total>0?'positive':kind(result?.total),
+              lists:{}};
+            for(const key of ['list','listTwo']){
+              const rows=result?.[key];
+              if(!Array.isArray(rows))continue;
+              const measured={rows:rows.length};
+              const population=scope&&record.status===200&&transfer.businessSuccess?populationOf(rows):null;
+              if(population!==null){
+                const match=populations.find(old=>old.scope===scope&&old.key===key&&old.population===population);
+                if(match)measured.samePopulationAs=match.index;
+                else populations.push({scope,key,population,index:entries.length+1});
+              }
+              transfer.lists[key]=measured;
+            }
+            record.transfer=transfer;
           }catch{/* Status still describes the response. */}
           entries.push(record);
         },{once:true});
@@ -68,6 +117,7 @@ export function nativeTraffic(action,allowed=[]){
       if(proto.send===sent)proto.send=original.send;
       if(proto.setRequestHeader===header)proto.setRequestHeader=original.setRequestHeader;
       clearTimeout(timer);
+      populations.length=0;
     }
     return {schema:'central-api-native-http-v1',evidence:'native_http_metadata',entries};
   }
