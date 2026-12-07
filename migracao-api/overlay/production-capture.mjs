@@ -1,4 +1,4 @@
-import {checkedGrid,qualifyProductionEvidence,modelScopes,population} from './production-proof.mjs';
+import {checkedGrid,detailModels,qualifyProductionEvidence,modelScopes,population} from './production-proof.mjs';
 
 const grades=['summary','classification','grouped','detail'];
 const positiveInteger=n=>Number.isSafeInteger(n) && n>0;
@@ -133,6 +133,17 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
         }
       }
       if(Object.keys(failures).length)throw Error(Object.values(failures).join(' · '),{cause:{failures}});
+      if(!summary.length && schema.grouped.pagination==='single'){
+        const detail=checkedGrid('detail',scans.detail.partitions[0].scan,scope);
+        const witnesses=[];
+        const step=grades.length*2-1;
+        for(const model of detailModels(detail)){
+          const scopeScan=await scan('grouped',step,model);
+          scopeScan.recheck[0]=await request('grouped',1,step,1,model);
+          witnesses.push({model,scan:scopeScan});
+        }
+        scans.grouped.modelWitnesses=witnesses;
+      }
       const evidence=qualifyProductionEvidence(scans,scope);
       const gridPages=Object.fromEntries(grades.map(grade=>{
         const source=scans[grade];

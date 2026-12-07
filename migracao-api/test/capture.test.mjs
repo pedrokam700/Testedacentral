@@ -157,6 +157,38 @@ test('3028 follows disjoint native summary model scopes and keeps repeated occur
   await assert.rejects(invalid(period),/modelos? sobrepostos/);
 });
 
+test('3028 validates grouping by detail models when the summary is empty',async()=>{
+  const calls=[];
+  const profile={...schema,grouped:{...schema.grouped,lineField:null,pagination:'single'}};
+  const grouped=[{defectCode:'F1',qty:7},{defectCode:'F2',qty:3}];
+  const models={'TEST-MODEL-A':[{defectCode:'F1',qty:3},{defectCode:'F2',qty:3}],
+    'TEST-MODEL-B':[{defectCode:'F1',qty:4}]};
+  let change,wrongLine;
+  const collect=createProductionCollector(async(grade,request)=>{
+    if(grade==='detail'){
+      const receipt=response(grade,request);
+      if(wrongLine)receipt.rows=receipt.rows.map(row=>({...row,lineId:'TAN10101'}));
+      return receipt;
+    }
+    if(grade!=='grouped')return {request,total:0,rows:[]};
+    calls.push(request.prodModel);
+    const rows=request.prodModel?models[request.prodModel]:grouped;
+    return {request,total:null,rows:request.prodModel==='TEST-MODEL-B' && change
+      ? [{defectCode:'F1',qty:5}] : rows};
+  },profile);
+  const result=await collect(period);
+  assert.deepEqual(calls,['','','TEST-MODEL-A','TEST-MODEL-A','TEST-MODEL-B','TEST-MODEL-B']);
+  assert.deepEqual(result.grids.grouped,grouped);
+  assert.equal(result.counts.nativeGroupedTotal,10);
+  assert.equal(result.counts.nativeOccurrences,2);
+  change=true;
+  await assert.rejects(collect(period),/população sem modelo diverge/);
+  wrongLine=true;
+  calls.length=0;
+  await assert.rejects(collect(period),/linha da resposta/);
+  assert.deepEqual(calls,['','']);
+});
+
 test('2114 uses observed shifts without declaring a repeated or unconfirmed selector complete',async()=>{
   const {createMesClient}=await import('../../central-mes-api/mes-client.mjs');
   const profile={paths:{shifts:'/service/ShiftFixture.json'}};

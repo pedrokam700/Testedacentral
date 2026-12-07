@@ -4,8 +4,8 @@ import {gridNames} from './allowed.mjs';
 // Reviewed metadata stays in the private distribution. The revision and
 // digest are reviewed in the same source control as the adapter.
 export const reviewedProtocol={
-  revision:2026120701,
-  sha256:'fc3a9fab5aa2af4f80ac325cb91baf5dcfe3060078639b266140b94ca8cd1af7'
+  revision:2026120702,
+  sha256:'1859857874d849ecb3f99eb733f54c98765c93645714dae55d3568c1d81bf5d1'
 };
 export const protocolFile='protocol-release.json';
 

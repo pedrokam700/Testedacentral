@@ -26,6 +26,25 @@ export function modelScopes(rows){
   return partitions.map(({model})=>model);
 }
 
+export function detailModels(rows){
+  const models=[...new Set(rows.map(row=>normalize(row.productModel||row.prodModel)))].sort();
+  if(models.some(model=>!modelCodes(model) || model.includes(',')))
+    throw Error('Detalhamento 3028 · modelo de ocorrência inválido para conferir o Agrupamento.');
+  return models;
+}
+
+function groupedByCode(rows){
+  const quantities=new Map();
+  for(const row of rows){
+    const code=normalize(row.defectCode);
+    const total=(quantities.get(code)||0)+Number(row.qty);
+    if(!code || !integer(row.qty) || !Number.isSafeInteger(total))
+      throw Error('Agrupamento · código ou quantidade não comprovados no recorte sem modelo.');
+    quantities.set(code,total);
+  }
+  return JSON.stringify([...quantities].sort(([a],[b])=>a.localeCompare(b)));
+}
+
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (value && typeof value==='object') return Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])]));
@@ -124,6 +143,17 @@ export function qualifyProductionEvidence(sources,scope) {
     return partitions.flatMap(({model,scan})=>checkedGrid(name,scan,scope,model));
   }
   const grids={summary,classification,grouped:scopedGrade('grouped'),detail:scopedGrade('detail')};
+  const groupSource=sources?.grouped?.partitions?.[0]?.scan??sources?.grouped;
+  if(!summary.length && grids.detail.length && groupSource?.pagination==='single'){
+    const products=detailModels(grids.detail);
+    const witnesses=sources.grouped.modelWitnesses;
+    if(!Array.isArray(witnesses) || witnesses.length!==products.length ||
+        witnesses.some(({model},index)=>model!==products[index]))
+      throw Error('Agrupamento · faltam as consultas pelos modelos comprovados no Detalhamento.');
+    const scopedRows=witnesses.flatMap(({model,scan})=>checkedGrid('grouped',scan,scope,model));
+    if(groupedByCode(grids.grouped)!==groupedByCode(scopedRows))
+      throw Error('Agrupamento · a população sem modelo diverge da leitura pelos modelos da linha.');
+  }
   if (grids.grouped.some(row=>!integer(row.qty))) throw Error('Agrupamento sem quantidade comprovada.');
   const grouped=grids.grouped.reduce((sum,row)=>sum+Number(row.qty),0);
   const units=grids.summary.length && grids.summary.every(row=>integer(row.totalDefectQty))
