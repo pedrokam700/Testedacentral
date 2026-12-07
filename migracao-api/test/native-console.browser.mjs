@@ -285,6 +285,20 @@ try {
       progress:validated.slice(0,3),reusedCheckpoints:calls.length===firstCalls};
   });
   assert.deepEqual(materialBlocks,{scanned:5,progress:[0,2,4],reusedCheckpoints:true});
+  const traceBlocks=await page.evaluate(async()=>{
+    const {createTraceReader}=await import('./ames/api-migration/trace.mjs');
+    const defects=[1,2,3].map(index=>({pcba_sn:'LAB-BOARD-'+index,product:'LAB-MODEL'}));
+    const stages=[],calls=[];
+    const trace=createTraceReader(async(operation,{sn})=>{
+      calls.push([operation,sn]);
+      return {rows:[{lotId:sn,histSeq:1,workingOperCode:'A6900',tranTime:'20261203083000'}]};
+    },{boardBlock:2});
+    const result=await trace({line_id:'TAN10101',datasets:{defects}},'process_only',{
+      checkpoint:(_key,load)=>load(),signal:new AbortController().signal,progress:async step=>stages.push(step.completed)
+    });
+    return {scanned:calls.length,passages:result.rows.process_timeline.length,checkpoints:stages};
+  });
+  assert.deepEqual(traceBlocks,{scanned:3,passages:3,checkpoints:[0,2]});
   await page.evaluate(()=>{
     addEventListener('message',event=>{
       if(event.data?.channel!=='central-api-read'||['production','capabilities'].includes(event.data.operation))return;

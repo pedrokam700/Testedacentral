@@ -35,8 +35,8 @@ export function materialAtOccurrence(rows,link,occurrence){
     relation_to_current_failure:null,source_view:'3074'};
 }
 
-export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}={}){
-  return async function trace(snapshot,mode,{checkpoint,signal,defects=snapshot.datasets.defects}){
+export function createTraceReader(query,{boardBlock=20,partBlock=20}={}){
+  return async function trace(snapshot,mode,{checkpoint,signal,defects=snapshot.datasets.defects,progress=async()=>{}}){
     const boards=unique(defects.map(row=>row.pcba_sn));
     const byPcba=Map.groupBy(defects,row=>row.pcba_sn);
     const rows={pcba_history:[],material_reuse:[],history_contexts:[],process_timeline:[]};
@@ -46,10 +46,15 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
       full:['materials','debug','process'],reuse_only:['materials','debug'],process_only:['process']
     };
     const sources=modes[mode];
+    let nextReadAt=0;
     const read=async(op,filters)=>{
       signal.throwIfAborted();
       try {
         return await checkpoint(JSON.stringify([op,filters]),async()=>{
+          const wait=nextReadAt-Date.now();
+          if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+          signal.throwIfAborted();
+          nextReadAt=Date.now()+200;
           const data=await query(op,filters,{signal});
           if(!Array.isArray(data?.rows))throw Error('Lista indisponível.');
           return op==='shifts'?{rows:data.rows,complete:data.complete===true}:data.rows;
@@ -62,14 +67,13 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
     };
     const shifts=sources.includes('debug')?await read('shifts',{}):null;
     const {codes:shiftCodes,complete:shiftCoverage}=observedShifts(shifts);
-    if(sources.includes('debug')&&(!shiftCoverage||!shiftCodes.length||shiftCodes.length>maxShifts))
+    if(sources.includes('debug')&&(!shiftCoverage||!shiftCodes.length))
       warnings.push('2114 · cobertura parcial de turnos.');
     const seenDebug=new Map();
     async function debug(sn){
       if(seenDebug.has(sn))return seenDebug.get(sn);
-      if(seenDebug.size>=maxBoards)return [];
       const combined=[];
-      for(const shift of shiftCodes.slice(0,maxShifts)){
+      for(const shift of shiftCodes){
         const subset=await read('debug',{sn,shift});
         if(subset)combined.push(...subset);
       }
@@ -79,8 +83,9 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
       seenDebug.set(sn,records);
       return records;
     }
-    let parts=0;
-    for(const sn of boards.slice(0,maxBoards)){
+    for(const [index,sn] of boards.entries()){
+      signal.throwIfAborted();
+      if(index%boardBlock===0)await progress({source:'PCBAs',completed:index,total:boards.length});
       const product=unique(byPcba.get(sn).map(row=>row.product));
       const boardProduct=product.length===1?product[0]:null;
       if(sources.includes('process')){
@@ -103,8 +108,8 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
           pcba_known_use_count:observed.length,cycles:observed});
         const scoped=(bindings||[]).filter(row=>text(row.autCmf2)===sn && text(row.sn) && text(row.matId));
         const uniqueParts=[...new Map(scoped.map(row=>[JSON.stringify([row.sn,row.matId]),row])).values()];
-        for(const link of uniqueParts){
-          if(parts++>=maxParts)break;
+        for(const [partIndex,link] of uniqueParts.entries()){
+          if(partIndex%partBlock===0)await progress({source:'3074',completed:partIndex,total:uniqueParts.length});
           const reverse=await read('materials',{sn:text(link.sn)});
           if(!reverse)continue;
           for(const occurrence of byPcba.get(sn)){
@@ -116,16 +121,15 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
     }
     const linkedProcess=Object.create(null);
     if(sources.includes('debug')){
-      const selected=new Set(boards.slice(0,maxBoards));
+      const selected=new Set(boards);
       const saved=new Set(rows.pcba_history.map(row=>JSON.stringify([row.pcba_sn,row.hist_seq])));
       const linked=new Map();
       for(const binding of rows.material_reuse)for(const previous of binding.previous_pcbas){
         if(!linked.has(previous))linked.set(previous,[]);
         linked.get(previous).push(binding);
       }
-      if([...linked.keys()].filter(sn=>!selected.has(sn)).length+selected.size>maxBoards)
-        warnings.push('2114 · parte das PCBAs anteriores excede o limite local.');
-      for(const [previous,bindings] of linked){
+      for(const [index,[previous,bindings]] of [...linked].entries()){
+        if(index%boardBlock===0)await progress({source:'2114',completed:index,total:linked.size});
         for(const row of await debug(previous)){
           const key=JSON.stringify([row.pcba_sn,row.hist_seq]);
           if(!saved.has(key)){rows.pcba_history.push(row);saved.add(key);}
@@ -140,13 +144,13 @@ export function createTraceReader(query,{maxBoards=40,maxShifts=20,maxParts=40}=
       }
       if(sources.includes('process')){
         const previous=Array.from(linked.keys()).filter(sn=>!selected.has(sn));
-        for(const sn of previous.slice(0,Math.max(0,maxBoards-selected.size))){
+        for(const [index,sn] of previous.entries()){
+          if(index%boardBlock===0)await progress({source:'3022',completed:index,total:previous.length});
           const evidence=await read('process',{sn});
           if(evidence)linkedProcess[sn]=projectPassages(evidence,sn).filter(row=>row.hist_seq && row.event_time);
         }
       }
     }
-    if(boards.length>maxBoards || parts>maxParts)warnings.push('Limite local de consultas atingido. Cobertura parcial.');
     return {rows,warnings,sources,linkedProcess,board_mountings};
   };
 }

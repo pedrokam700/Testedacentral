@@ -73,11 +73,18 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       await change(job.id,{stage:'3012',stage_progress:{3012:{current:result.completed,total:targets.length,line,detail:sn}}});
       try{
         const scope={sn,start_at,end_at};
-        const key=JSON.stringify(['repair-3012',scope]);
-        const rows=await checkpoint(key,async()=>projectRepairs((await query('repairs',scope,{signal})).rows,scope));
-        for(const row of rows)await db.localPut('repairs',row.row_key,row);
+        const observed=new Set();
+        for(const window of repairWindows(scope)){
+          const key=JSON.stringify(['repair-3012',window]);
+          const rows=await checkpoint(key,async()=>projectRepairs((await query('repairs',window,{signal})).rows,window));
+          for(const row of rows){
+            await guard();
+            await db.localPut('repairs',row.row_key,row);
+            observed.add(row.row_key);
+          }
+        }
         result.completed++;
-        result.records_count+=rows.length;
+        result.records_count+=observed.size;
       }catch(error){
         signal.throwIfAborted();
         result.failed.push({sn,error:String(error.message).slice(0,150)});
@@ -108,7 +115,8 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
       const key=JSON.stringify(['sn-resume',job.scope.sn,job.scope.lookup_mode]);
       const cache=async(step,read)=>{
         const saved=await db.localGet('sn-cache',key);
-        const hit=saved && Date.now()-saved.at<30*60000 && Object.hasOwn(saved.steps,step);
+        const hit=saved && Date.now()-saved.at<30*60000 && Object.hasOwn(saved.steps,step) &&
+          (!step.startsWith('["shifts",')||saved.steps[step]?.complete===true);
         if(job.scope.lookup_mode==='component' && hit)return saved.steps[step];
         const value=await checkpoint(step,read);
         if(job.scope.lookup_mode==='component')await db.localUpdate('sn-cache',key,old=>({
@@ -135,17 +143,23 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
           const repairs=[];
           for(const sn of targets.slice(0,12)){
             const scope={sn,start_at:start+'T00:00',end_at:today+'T23:59'};
+            const byKey=new Map();
             try{
-              const batch=await checkpoint(JSON.stringify(['3012',scope]),async()=>
-                projectRepairs((await query('repairs',scope,{signal})).rows,scope));
-              for(const row of batch)await db.localPut('repairs',row.row_key,row);
-              repairs.push(...batch);
+              for(const window of repairWindows(scope)){
+                const batch=await checkpoint(JSON.stringify(['3012',window]),async()=>
+                  projectRepairs((await query('repairs',window,{signal})).rows,window));
+                for(const row of batch){
+                  await guard();
+                  await db.localPut('repairs',row.row_key,row);
+                  byKey.set(row.row_key,row);
+                }
+              }
               pending.delete(sn);
             }catch(error){
               signal.throwIfAborted();
               result.warnings.push('3012 · '+error.message);
               break;
-            }
+            }finally{repairs.push(...byKey.values());}
           }
           result.trace_3012={status:pending.size?'partial':'complete',rows:repairs};
           if(result.component_progress)result.component_progress.repairs_pending=[...pending];
@@ -209,7 +223,11 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
           warnings.push(...(resumed.api_trace.warnings||[]));
           Object.assign(stages,resumed.api_trace.stages);
         }else if(job.scope.trace_mode!=='history_only'){
-          const trace=await readTrace(base,job.scope.trace_mode,{checkpoint,signal,defects});
+          const trace=await readTrace(base,job.scope.trace_mode,{checkpoint,signal,defects,progress:async({source,completed,total})=>{
+            await guard();
+            await change(id,{stage:'trace',message:source+' · '+completed+' de '+total+' processados.'});
+            updated();
+          }});
           warnings.push(...trace.warnings);
           await guard();
           const lineStages=Object.fromEntries([['materials','3074'],['debug','2114'],['process','3022']]
@@ -339,10 +357,16 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
     stop(){session.abort();clearTimeout(timer);},
     lookup,list,runAvailable,
     openMes:()=>query('open-mes',{}, {signal:session.signal}),
-    sn(body){
+    async sn(body){
       if(!exactSn(body.sn))throw Error('Informe um SN válido.');
-      return submit('sn_lookup',{sn:body.sn.trim(),lookup_mode:body.lookup_mode==='component'?'component':'sn',
-        include_3012:body.include_3012===true},body.request_id);
+      const scope={sn:body.sn.trim(),lookup_mode:body.lookup_mode==='component'?'component':'sn',
+        include_3012:body.include_3012===true};
+      const signature=JSON.stringify(['sn_lookup',scope]);
+      const previous=(await list()).find(job=>job.signature===signature&&(live.includes(job.status)||
+        ['cancelled','error'].includes(job.status)&&Date.now()-Date.parse(job.finished_at)<30*60000&&Object.keys(job.checkpoints||{}).length));
+      if(!previous)return submit('sn_lookup',scope,body.request_id);
+      return db.localUpdate('job',previous.id,current=>live.includes(current.status)?current:
+        {...current,status:'queued',stage:'queued',message:'Retomando as consultas pendentes do SN.',error:'',finished_at:null});
     },
     async repairs(body){
       const cap=await inspect({signal:session.signal});
