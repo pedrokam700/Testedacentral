@@ -145,7 +145,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         if(!/^\d{4}-\d{2}-\d{2}$/.test(start||'')||start>today)
           result.warnings.push('3012 · configure a data inicial para consultar reparos.');
         else if(!(await inspect({signal}).catch(()=>null))?.repairs)
-          result.warnings.push('3012 · importe um contrato revisado para consultar reparos.');
+          result.warnings.push('3012 · confira se a versão da Central inclui as definições revisadas de reparos.');
         else{
           const targets=result.detected_type==='PCBA'?[job.scope.sn]:
             [...new Set((result.material_investigation?.observed_cycles||[]).map(row=>row.pcba_sn))].filter(exactSn);

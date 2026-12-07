@@ -137,7 +137,7 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
       return (label?'Falha no '+label+'. ':'A leitura não comprovou todas as grades. ')+
         'Confira escopo, estabilidade e paginação antes de usar o período.';
     });
-    else result('production','blocked','Instale o contrato assinado e revisado das quatro grades 3028.');
+    else result('production','blocked','Confira a versão da Central com as definições revisadas das quatro grades 3028.');
   }
   if(cap.repairs&&(sn||cap.repairPeriod===true))await check('repairs',async()=>{
     const scope={start_at:period.start,end_at:period.end,...(sn?{sn}:{})};
@@ -147,10 +147,10 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
       found ||= normalized.length>0;
     }
     return found?'verified':'empty';
-  },'A consulta 3012 não comprovou a resposta para o escopo informado. Confira a sessão, o contrato e os filtros.');
-  else if(!sn)result('repairs','untested',cap.repairs?'O contrato da 3012 exige um SN para validar esta consulta.':
-    'A 3012 pode ser verificada por SN ou por período com um contrato que autorize essa opção.');
-  else result('repairs','blocked','Instale o contrato assinado e revisado da 3012.');
+  },'A consulta 3012 não comprovou a resposta para o escopo informado. Confira a sessão e os filtros.');
+  else if(!sn)result('repairs','untested',cap.repairs?'Informe um SN para validar a consulta 3012 nesta versão.':
+    'Confira a versão da Central com as definições revisadas da 3012.');
+  else result('repairs','blocked','Confira a versão da Central com as definições revisadas da 3012.');
   if(!sn){
     for(const name of ['materials','process','debug'])result(name,'untested','Informe um SN conhecido para validar esta consulta.');
     await verifyProduction();

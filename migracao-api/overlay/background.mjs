@@ -35,7 +35,7 @@ async function run(){
         if(!engine){
           try{
             const capability=await browserQuery('capabilities',{},{signal:AbortSignal.timeout(5000)});
-            if(!capability.production)throw Error('Importe o contrato integral 3028 no conector.');
+            if(!capability.production)throw Error('Confira se a versão da Central inclui as definições revisadas da 3028.');
             await browserQuery('open-mes',{},{signal:AbortSignal.timeout(5000)});
             const opened=await openStorage(allowedUid);
             if(user?.uid!==opened.uid){opened.close();continue;}

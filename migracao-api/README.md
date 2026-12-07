@@ -13,7 +13,7 @@ A autenticação usa um projeto Firebase de teste. Abra `/configurar/` no servi�
 
 A verificação parcial da 3028 usa a pasta `dist/conector-api` como extensão de desenvolvimento em perfil separado. No menu da extensão, importe o catálogo da revisão `f846e63482fff8ccbfb7c90dbe44074de56ab125` que a equipe compartilhou em privado. A extensão pede acesso somente ao endereço indicado pelo catálogo conferido. Após autorização, recarregue a aba autenticada do MES. Na mesma janela, use **Console MES → Monitoramento → Verificar API 3028**. Use somente em ambiente de ensaio ou quando o piloto de leitura no MES estiver autorizado.
 
-Os diagnósticos da extensão registram a configuração nativa da 3028 e da 3012. Depois da revisão, use **Importar contratos** para aplicar um pacote assinado diretamente no posto. Leia o [guia da equipe revisora](CONTRATOS.md).
+Os diagnósticos da extensão registram a configuração nativa da 3028 e da 3012. A atualização privada da Central aplica as definições revisadas no mesmo perfil do Edge. Leia o [guia da equipe revisora](CONTRATOS.md).
 
 ## Testes
 
