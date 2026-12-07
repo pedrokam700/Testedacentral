@@ -66,19 +66,36 @@ export function createMesClient({profile, fetcher = fetch}) {
     const limit = routes.shifts[2];
     const read = number => page(profile.paths.shifts, 'json', {page: number, start: (number - 1) * limit, limit});
     const first = await read(1);
-    const rows = first.list === null && first.total === 0 ? [] : first.list;
-    if (!Array.isArray(rows) || rows.length > limit || rows.some(row =>
-        typeof row?.key1 !== 'string' || !row.key1.trim() || row.key1.length > 160)) {
+    const batch = data => data?.list === null && data.total === 0 ? [] : data?.list;
+    const valid = rows => Array.isArray(rows) && rows.length <= limit && rows.every(row =>
+      typeof row?.key1 === 'string' && row.key1.trim() && row.key1.length <= 160);
+    const rows = batch(first);
+    if (!valid(rows)) {
       throw Error('O seletor nativo não comprovou os códigos de turno.');
     }
-    if (Object.hasOwn(first, 'total')) {
-      if (!Number.isSafeInteger(first.total) || first.total < rows.length) {
-        throw Error('O seletor nativo retornou um total de turnos inconsistente.');
-      }
-      return {rows, complete: first.total === rows.length};
+    const hasTotal = Object.hasOwn(first, 'total');
+    const total = first.total;
+    if (hasTotal && (!Number.isSafeInteger(total) || total < rows.length)) {
+      throw Error('O seletor nativo retornou um total de turnos inconsistente.');
     }
-    const next = await read(2).catch(() => null);
-    return {rows, complete: Array.isArray(next?.list) && next.list.length === 0 && !Object.hasOwn(next, 'total')};
+    const entries = new Map(rows.map(row => [row.key1, row]));
+    let count = rows.length;
+    let repeatedCode = entries.size !== count;
+    if (hasTotal && count === total) return {rows: [...entries.values()], complete: !repeatedCode};
+    for (let number = 2; number <= 20; number++) {
+      const next = await read(number).catch(() => null);
+      const pageRows = batch(next);
+      if (!valid(pageRows) || Object.hasOwn(next, 'total') !== hasTotal || hasTotal &&
+          (next.total !== total || count + pageRows.length > total)) break;
+      if (!pageRows.length) return {rows: [...entries.values()], complete: !hasTotal && !repeatedCode};
+      const size = entries.size;
+      for (const row of pageRows) entries.set(row.key1, entries.get(row.key1) || row);
+      count += pageRows.length;
+      repeatedCode ||= entries.size - size !== pageRows.length;
+      if (entries.size === size) break;
+      if (hasTotal && count === total) return {rows: [...entries.values()], complete: !repeatedCode};
+    }
+    return {rows: [...entries.values()], complete: false};
   }
 
   return {shiftCatalog, async query(operation, filters = {}) {
@@ -99,7 +116,9 @@ export function createMesClient({profile, fetcher = fetch}) {
     let total;
     for (let number = 1; number <= 100; number++) {
       const data = await page(path, format, {...params, page: number, start: (number - 1) * limit, limit});
-      const batch = data[field] === null && data.total === 0 ? [] : data[field];
+      const emptySummary = operation === 'production' && number === 1 && String(data.statusvalue) === '0' &&
+        !Object.hasOwn(data, field) && !Object.hasOwn(data, 'listTwo');
+      const batch = data.total === 0 && (data[field] === null || emptySummary) ? [] : data[field];
       if (!Number.isSafeInteger(data.total) || data.total < 0 || (total !== undefined && total !== data.total) ||
           !Array.isArray(batch) || batch.length > limit || rows.length + batch.length > data.total) {
         throw Error('O MES retornou uma paginação inconsistente.');

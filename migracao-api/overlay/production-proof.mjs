@@ -1,9 +1,30 @@
 // Port of the four-grid acceptance boundary in comment_provenance_3028.py.
 // Network adapters must supply the response paired with its exact request.
-const kinds=['summary','classification','grouped','detail'];
 const mutableGroupFields=new Set(['repairComment','repair_comment','Repair Comment']);
 const normalize=value=>String(value ?? '').trim();
 const integer=value=>/^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value));
+
+export function modelCodes(scope){
+  if(typeof scope!=='string'||!scope||scope.length>240)return null;
+  const codes=scope.split(',').map(code=>code.trim());
+  return codes.every(code=>/^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$/.test(code))?new Set(codes):null;
+}
+
+export function modelScopes(rows){
+  const raw=rows.map(row=>normalize(row?.prodModel||row?.productModel));
+  if(!raw.some(Boolean))return [''];
+  const candidates=[...new Set(raw)].map(model=>({model,codes:modelCodes(model)}));
+  if(candidates.some(({codes})=>!codes))throw Error('Resumo 3028 · escopo de modelo inválido ou ausente.');
+  candidates.sort((a,b)=>b.codes.size-a.codes.size);
+  const partitions=[];
+  for(const {model,codes} of candidates){
+    if(partitions.some(candidate=>[...codes].every(code=>candidate.codes.has(code))))continue;
+    if(partitions.some(candidate=>[...codes].some(code=>candidate.codes.has(code))))
+      throw Error('Resumo 3028 · escopos de modelo sobrepostos.');
+    partitions.push({model,codes});
+  }
+  return partitions.map(({model})=>model);
+}
 
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
@@ -25,7 +46,7 @@ function clockEvidence(row) {
     ? p.year+p.month+p.day+p.hour+p.minute+p.second : null;
 }
 
-function checkedGrid(name, source, scope) {
+function checkedGrid(name, source, scope, model='') {
   if (!source || !Array.isArray(source.first) || !source.first.length || !Array.isArray(source.recheck) ||
       source.first.length!==source.recheck.length || !Number.isSafeInteger(source.limit) || source.limit<1)
     throw Error(name+' · grade ou releitura ausente.');
@@ -49,8 +70,7 @@ function checkedGrid(name, source, scope) {
       if (read?.total!==total || !read.request || Object.entries(params).some(([key,value])=>read.request[key]!==value) ||
           !Array.isArray(read.rows) || read.rows.length!==count || read.rows.some(row=>!row || typeof row!=='object' || Array.isArray(row)))
         throw Error(name+' · escopo ou paginação divergente.');
-      if (read.request.prodModel != null && read.request.prodModel!=='')
-        throw Error(name+' · filtro individual de produto em coleta integral.');
+      if ((read.request.prodModel??'')!==model)throw Error(name+' · filtro de modelo divergente.');
     }
     const signature=population(page.rows);
     if (signatures.has(signature)) throw Error(name+' · página repetida.');
@@ -60,6 +80,7 @@ function checkedGrid(name, source, scope) {
       throw Error(name+' · conteúdo mudou na releitura.');
     rows.push(...page.rows);
   }
+  const models=model&&modelCodes(model);
   for (const row of rows) {
     const selected=source.lineField&&normalize(row[source.lineField]);
     const aliases=['lineId','lineIdNew'].filter(field=>field!==source.lineField)
@@ -74,8 +95,10 @@ function checkedGrid(name, source, scope) {
         ['summary','detail'].includes(name)&&selected!==scope.lineId)
       throw Error(name+' · linha da resposta não comprovada.');
     if (name==='detail') {
-      if (!normalize(row.lotId) || !normalize(row.productModel || row.prodModel))
+      const product=normalize(row.productModel||row.prodModel);
+      if (!normalize(row.lotId) || !product)
         throw Error(name+' · ocorrência sem SN ou produto.');
+      if(models&&!models.has(product))throw Error(name+' · ocorrência de modelo fora do recorte.');
       const observed=clockEvidence(row);
       if (observed && (observed<scope.dateFrom+scope.startTimeZone+'0000' || observed>scope.dateTo+scope.endTimeZone+'0000'))
         throw Error(name+' · relógio corroborado fora da janela.');
@@ -90,7 +113,17 @@ export function qualifyProductionEvidence(sources,scope) {
       !['startTimeZone','endTimeZone'].every(key=>/^(?:[01]\d|2[0-3])$/.test(scope[key])) ||
       scope.dateFrom+scope.startTimeZone>=scope.dateTo+scope.endTimeZone)
     throw Error('Escopo 3028 inválido.');
-  const grids=Object.fromEntries(kinds.map(name=>[name,checkedGrid(name,sources?.[name],scope)]));
+  const summary=checkedGrid('summary',sources?.summary,scope);
+  const classification=checkedGrid('classification',sources?.classification,scope);
+  const models=modelScopes(summary);
+  function scopedGrade(name){
+    const partitions=sources?.[name]?.partitions;
+    if(!partitions&&models.length===1&&!models[0])return checkedGrid(name,sources?.[name],scope);
+    if(!Array.isArray(partitions)||partitions.length!==models.length||
+        partitions.some(({model},index)=>model!==models[index]))throw Error(name+' · cobertura dos modelos não comprovada.');
+    return partitions.flatMap(({model,scan})=>checkedGrid(name,scan,scope,model));
+  }
+  const grids={summary,classification,grouped:scopedGrade('grouped'),detail:scopedGrade('detail')};
   if (grids.grouped.some(row=>!integer(row.qty))) throw Error('Agrupamento sem quantidade comprovada.');
   const grouped=grids.grouped.reduce((sum,row)=>sum+Number(row.qty),0);
   const units=grids.summary.length && grids.summary.every(row=>integer(row.totalDefectQty))

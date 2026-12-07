@@ -107,7 +107,7 @@ test('reviewed nonpaginated grades accept absent total and retain divergent legi
   await assert.rejects(createProductionCollector(read,schema)(period),/resposta sem prova/);
 });
 
-test('3028 distinguishes missing lists with zero and positive totals without accepting either',async()=>{
+test('3028 accepts only the observed summary envelope when the zero total omits the list',async()=>{
   const {createProductionReader}=await import('../overlay/production-http.mjs');
   const approved=Object.fromEntries(grades.map(grade=>[grade,{approved:true,path:'/asymes/service/'+grade+'.json',
     method:'POST',encoding:'json',root:'items',total:'count',pageParam:'page',startParam:'start',limitParam:'limit'}]));
@@ -118,12 +118,43 @@ test('3028 distinguishes missing lists with zero and positive totals without acc
     area:'TA',productionType:'LC',procstep:'1',page:1,start:0,limit:10};
   payload={count:0};
   await assert.rejects(read('summary',request),/lista ausente, total zero/);
-  payload={count:14};
+  payload={count:0,statusvalue:'0'};
+  assert.deepEqual((await read('summary',request)).rows,[]);
+  await assert.rejects(read('summary',{...request,page:2,start:10}),/lista ausente/);
+  const {area,productionType,...dependent}=request;
+  await assert.rejects(read('detail',{...dependent,prodModel:'MODEL-A,MODEL-B',orderId:'',workShift:'ALL',procstep:1}),/lista ausente/);
+  payload={count:0,statusvalue:'0',listTwo:[{qty:2}]};
+  await assert.rejects(read('summary',request),/lista ausente/);
+  payload={count:14,statusvalue:'0'};
   await assert.rejects(read('summary',request),/lista ausente, total inteiro positivo/);
   payload={count:0,items:[]};
   assert.deepEqual((await read('summary',request)).rows,[]);
   payload={count:0,items:null};
   assert.deepEqual((await read('summary',request)).rows,[]);
+});
+
+test('3028 follows disjoint native summary model scopes and keeps repeated occurrences',async()=>{
+  const calls=[];
+  const partition={...schema,summary:{...schema.summary,limit:10},grouped:{...schema.grouped,pagination:'single'}};
+  const collect=createProductionCollector(async(grade,request)=>{
+    calls.push([grade,request.prodModel]);
+    const summary=[{lineId,prodModel:'MODEL-A'},{lineId,prodModel:'MODEL-B,MODEL-A'},
+      {lineId,prodModel:'MODEL-A, MODEL-B'},{lineId,prodModel:'MODEL-C'}];
+    const productModel=request.prodModel?.split(',')[0];
+    const other=grade==='detail'?[{lineId,lotId:'LAB-SN',productModel}]:[];
+    const rows=grade==='summary'?summary:other;
+    return {request,total:grade==='grouped'?null:rows.length,rows};
+  },partition);
+  const result=await collect(period);
+  assert.deepEqual(result.grids.detail.map(row=>row.productModel),['MODEL-B','MODEL-C']);
+  assert.equal(result.grids.detail.length,2);
+  assert.deepEqual(calls.filter(([grade])=>grade==='grouped').map(([,model])=>model),
+    ['MODEL-B,MODEL-A','MODEL-C','MODEL-C','MODEL-B,MODEL-A']);
+  const invalid=createProductionCollector(async(grade,request)=>{
+    const rows=grade==='summary'?[{lineId,prodModel:'MODEL-A,MODEL-B'},{lineId,prodModel:'MODEL-B,MODEL-C'}]:[];
+    return {request,total:rows.length,rows};
+  },partition);
+  await assert.rejects(invalid(period),/modelos? sobrepostos/);
 });
 
 test('2114 uses observed shifts without declaring a repeated or unconfirmed selector complete',async()=>{
@@ -144,6 +175,8 @@ test('2114 uses observed shifts without declaring a repeated or unconfirmed sele
   assert.deepEqual(calls,[{page:1,start:0,limit:100},{page:2,start:100,limit:100}]);
   pages=[first,{list:[]}];
   assert.equal((await client.shiftCatalog()).complete,true);
+  pages=[first,{list:[{key1:'FIXTURE_C'}]},{list:[]}];
+  assert.deepEqual(await client.shiftCatalog(),{rows:[...first.list,{key1:'FIXTURE_C'}],complete:true});
   pages=[first,Error('transport unavailable')];
   assert.deepEqual(await client.shiftCatalog(),{rows:first.list,complete:false});
   pages=[{list:first.list,total:2}];

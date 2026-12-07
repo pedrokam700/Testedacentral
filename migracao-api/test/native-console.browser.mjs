@@ -263,6 +263,28 @@ try {
       complete:result.api_evidence.debug_complete,warning:result.warnings.some(item=>item.includes('cobertura integral'))};
   });
   assert.deepEqual(observedDebug,{status:'partial',sequence:'4',complete:false,warning:true});
+  const materialBlocks=await page.evaluate(async()=>{
+    const {createSnInvestigator}=await import('./ames/api-migration/sn-investigation.mjs');
+    const sn='TEST-BOARD';
+    const materials=Array.from({length:5},(_,index)=>({sn:'LAB-PART-'+index,matId:'CODE-'+index,autCmf2:sn}));
+    const calls=[],validated=[],checkpoints=new Map();
+    const read=createSnInvestigator(async(operation,filters)=>{
+      calls.push([operation,filters.sn]);
+      if(operation==='materials'&&filters.sn===sn)return {rows:materials};
+      if(operation==='shifts')return {rows:[{key1:'KNOWN'}],complete:true};
+      return {rows:[]};
+    },{partBlock:2});
+    const options={signal:new AbortController().signal,checkpoint:async(key,load)=>{
+      if(!checkpoints.has(key))checkpoints.set(key,await load());
+      return checkpoints.get(key);
+    },progress:async update=>{validated.push(update.completed);}};
+    await read({sn},options);
+    const firstCalls=calls.length;
+    await read({sn},options);
+    return {scanned:calls.filter(([op,value])=>op==='materials'&&value!==sn).length,
+      progress:validated.slice(0,3),reusedCheckpoints:calls.length===firstCalls};
+  });
+  assert.deepEqual(materialBlocks,{scanned:5,progress:[0,2,4],reusedCheckpoints:true});
   await page.evaluate(()=>{
     addEventListener('message',event=>{
       if(event.data?.channel!=='central-api-read'||['production','capabilities'].includes(event.data.operation))return;

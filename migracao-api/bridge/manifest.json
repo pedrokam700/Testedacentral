@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "Central de Trabalho · Conector API experimental",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "action": {"default_popup":"config.html"},
   "background": {"service_worker":"worker.mjs","type":"module"},
   "permissions": ["storage","scripting"],

@@ -62,8 +62,8 @@ function cyclesOf(rows) {
   return [...grouped.values()].sort((a,b)=>(factoryWallMinute(a.bind_time_utc)||'').localeCompare(factoryWallMinute(b.bind_time_utc)||''));
 }
 
-export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20}={}) {
-  return async function investigate({sn,lookup_mode='sn',include_3012=false}, {checkpoint,signal}) {
+export function createSnInvestigator(read,{boardBlock=12,partBlock=20}={}) {
+  return async function investigate({sn,lookup_mode='sn',include_3012=false}, {checkpoint,signal,progress=async()=>{}}) {
     const warnings=[];
     const call=async(op,filters)=>{
       const key=JSON.stringify([op,filters.sn||'',filters.shift||'']);
@@ -86,18 +86,29 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
     const process=isComponent?null:await call('process',{sn});
     const {codes:keys,complete:shiftCoverage}=observedShifts(await call('shifts',{}));
     if(!shiftCoverage||!keys.length)warnings.push('2114 · a lista de turnos não comprovou cobertura integral.');
-    if(keys.length>maxShifts)warnings.push('2114 · parte dos turnos excede o limite de consulta.');
-    const debug=async(board)=>{
+    const queriedBoards=new Map();
+    async function debug(board){
+      if(queriedBoards.has(board))return queriedBoards.get(board);
       const rows=[];
-      let complete=shiftCoverage && keys.length>0 && keys.length<=maxShifts;
-      for(const shift of keys.slice(0,maxShifts)){
+      let complete=shiftCoverage&&keys.length>0;
+      for(const shift of keys){
         const result=await call('debug',{sn:board,shift});
         if(result)rows.push(...result);
         else complete=false;
       }
-      try{return {rows:projectDebug(rows,board),complete};}
-      catch(error){warnings.push(error.message);return {rows:[],complete:false};}
-    };
+      let result;
+      try{result={rows:projectDebug(rows,board),complete};}
+      catch(error){warnings.push(error.message);result={rows:[],complete:false};}
+      queriedBoards.set(board,result);
+      return result;
+    }
+    async function forEachBlock(items,size,source,work){
+      for(let start=0;start<items.length;start+=size){
+        signal.throwIfAborted();
+        await progress({source,completed:start,total:items.length});
+        for(const item of items.slice(start,start+size))await work(item);
+      }
+    }
     const result={sn,lookup_mode,detected_type:null,warnings,summary:{local_only:true}};
     if(!isComponent){
       const observed=await debug(sn);
@@ -108,10 +119,9 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
       const materialHistory=[];
       const observedPrevious=new Map();
       const exactItems=[...new Map(boardLinks.map(row=>[JSON.stringify([txt(row.sn),txt(row.matId)]),row])).values()];
-      if(exactItems.length>maxParts)warnings.push('3074 · parte dos materiais excede o limite da consulta SN.');
-      for(const item of exactItems.slice(0,maxParts)){
+      await forEachBlock(exactItems,partBlock,'3074',async item=>{
         const links=await call('materials',{sn:txt(item.sn)});
-        if(!links)continue;
+        if(!links)return;
         const records=cyclesOf(exactLinks(links,{sn:txt(item.sn),code:txt(item.matId)}));
         const local=mounting.current.components.find(row=>row.item_sn===txt(item.sn)&&row.part_number===txt(item.matId))||
           mounting.last_recorded.components.find(row=>row.item_sn===txt(item.sn)&&row.part_number===txt(item.matId));
@@ -119,20 +129,19 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
           (local ? row.iss_status_now===local.iss_status_now &&
             factoryWallMinute(row.bind_time_utc)===local.bind_time_utc &&
             factoryWallMinute(row.unbind_time_utc)===local.unbind_time_utc : row.iss_status_now==='Y'));
-        if(linksToBoard.length!==1)continue;
+        if(linksToBoard.length!==1)return;
         const bound=factoryWallMinute(linksToBoard[0].bind_time_utc);
         const previous=[...new Set(records.filter(row=>row.pcba_sn!==sn&&row.iss_status_now==='N'&&
           row.bind_time_utc&&row.unbind_time_utc&&factoryWallMinute(row.unbind_time_utc)<=bound).map(row=>row.pcba_sn))];
-        if(!previous.length)continue;
-        for(const prior of previous){
-          if(!observedPrevious.has(prior)&&observedPrevious.size<maxBoards-1)observedPrevious.set(prior,await debug(prior));
-        }
+        if(!previous.length)return;
+        for(const prior of previous)observedPrevious.set(prior,null);
         materialHistory.push({item_sn:txt(item.sn),part_number:txt(item.matId),item_type:txt(item.snName),
           previous_pcbas:previous,known_use_count:1+previous.length,reuse_count:previous.length,
           relation_to_current_failure:null});
-      }
-      if(materialHistory.some(item=>item.previous_pcbas.some(prior=>!observedPrevious.has(prior))))
-        warnings.push('2114 · parte dos vínculos anteriores excede o limite da consulta SN.');
+      });
+      await forEachBlock([...observedPrevious.keys()],boardBlock,'2114',async prior=>{
+        observedPrevious.set(prior,await debug(prior));
+      });
       if(materialRows){
         const usage=view=>mountingUsage(view,materialHistory).map(row=>({...row,
           previous_pcba_failures_2114:row.other_pcbas.map(board=>({
@@ -143,7 +152,8 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
         for(const view of [mounting.current,mounting.last_recorded]){
           view.component_usage=usage(view);
           view.incomplete_count=view.component_usage.filter(row=>row.is_reused===null).length;
-          view.reused_count=view.incomplete_count||!view.component_usage.length?null:view.component_usage.length;
+          view.reused_count=view.incomplete_count||!view.component_usage.length?null:
+            view.component_usage.filter(row=>row.is_reused===true).length;
         }
         const current=mounting.current.current_mounting_proven;
         result.trace_3074={status:'partial',query:{rows:materialRows.filter(row=>isOwnBoardRow(row,sn)||boardLinks.includes(row))
@@ -168,13 +178,13 @@ export function createSnInvestigator(read,{maxBoards=12,maxShifts=20,maxParts=20
     const cycles=cyclesOf(exactLinks(exact,{sn,code:codes[0]}));
     const boards=[...new Set(cycles.map(row=>row.pcba_sn))];
     const observed=new Map();
-    for(const board of boards.slice(0,maxBoards))observed.set(board,await debug(board));
+    await forEachBlock(boards,boardBlock,'2114',async board=>{observed.set(board,await debug(board));});
     const unresolved=boards.filter(board=>!observed.get(board)?.complete);
     result.detected_type='MATERIAL_SN';
-    result.resumable=unresolved.length>0 && boards.length<=maxBoards;
+    result.resumable=unresolved.length>0;
     result.component_progress={identified:boards.length,completed:boards.length-unresolved.length,repairs_pending:include_3012?boards:[]};
     result.material_investigation={query_material_sn:sn,coverage:'partial',known_use_count:null,
-      distinct_pcba_count:boards.length,omitted_pcba_count:Math.max(0,boards.length-maxBoards),
+      distinct_pcba_count:boards.length,omitted_pcba_count:0,
       observed_cycles:cycles.map(entry=>({...entry,use_number:null,
         history_coverage:observed.get(entry.pcba_sn)?.complete?'complete':'partial',
         failures:(observed.get(entry.pcba_sn)?.rows||[]).map(row=>({...row,temporal_relation:'unknown',repairs:[]}))})),

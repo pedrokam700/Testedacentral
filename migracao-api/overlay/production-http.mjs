@@ -1,6 +1,8 @@
 const grades=['summary','classification','grouped','detail'];
 const encodings=['json','form','query'];
 const field=value=>typeof value==='string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(value);
+const productionModels=value=>typeof value==='string'&&value.length<=240&&
+  (value===''||value.split(',').every(item=>/^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$/.test(item.trim())));
 
 // Only combine a reviewed private profile with the four per-grade protocols.
 // The request side of the connector accepts a grade and filters, never a URL.
@@ -33,7 +35,7 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
        !Number.isSafeInteger(page)||page<1||page>250||!Number.isSafeInteger(limit)||limit<1||limit>250||
        start!==(page-1)*limit || (isSummary
          ? filters.area!=='TA'||filters.productionType!=='LC'||filters.procstep!=='1'
-         : filters.prodModel!==''||filters.orderId!==''||filters.workShift!=='ALL'||filters.procstep!==1))
+         : !productionModels(filters.prodModel)||filters.orderId!==''||filters.workShift!=='ALL'||filters.procstep!==1))
       throw Error('Parâmetros fora do escopo autorizado da 3028.');
     const body={...filters,[route.pageParam]:page,[route.startParam]:start,[route.limitParam]:limit};
     const url=new URL(route.path,origin);
@@ -58,7 +60,9 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
         data.statusvalue!==undefined && String(data.statusvalue)!=='0')throw Error(grade+' · retorno de negócio sem sucesso.');
     const withoutTotal=['single','probe'].includes(route.pagination);
     const total=withoutTotal?null:data[route.total];
-    const rows=data[route.root]===null && total===0 ? [] : data[route.root];
+    const omittedEmptySummary=grade==='summary'&&page===1&&start===0&&total===0&&
+      String(data.statusvalue)==='0'&&!Object.hasOwn(data,route.root)&&!['list','listTwo'].some(key=>Object.hasOwn(data,key));
+    const rows=total===0&&(data[route.root]===null||omittedEmptySummary)?[]:data[route.root];
     if(!Array.isArray(rows) || withoutTotal && (
         route.pagination==='single' && (rows.length>10000 || page!==1 || Object.hasOwn(data,'total')&&data.total!==rows.length) ||
         route.pagination==='probe' && (rows.length>limit || Object.hasOwn(data,'total'))) ||

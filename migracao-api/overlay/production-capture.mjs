@@ -1,4 +1,4 @@
-import {qualifyProductionEvidence,population} from './production-proof.mjs';
+import {qualifyProductionEvidence,modelScopes,population} from './production-proof.mjs';
 
 const grades=['summary','classification','grouped','detail'];
 const positiveInteger=n=>Number.isSafeInteger(n) && n>0;
@@ -33,14 +33,14 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
     running=true;
     try {
       const common={area:'TA',productionType:'LC',procstep:'1'};
-      const wholeLine={prodModel:'',orderId:'',procstep:1,workShift:'ALL'};
+      const dependent={orderId:'',procstep:1,workShift:'ALL'};
       const scans={};
-      async function request(grade,page,step,total=null) {
+      async function request(grade,page,step,total=null,model='') {
         signal?.throwIfAborted();
         await progress({grade,page,step,total,phase:step<grades.length?'reading':'rechecking'});
         signal?.throwIfAborted();
         const limit=schema[grade].limit;
-        const filters=grade==='summary' || grade==='classification' ? common : wholeLine;
+        const filters=grade==='summary' || grade==='classification' ? common : {...dependent,prodModel:model};
         const params={...scope,...filters,page,start:(page-1)*limit,limit};
         let value;
         try{value=await read(grade,params,{signal});}
@@ -55,16 +55,16 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
           throw Error(grade+' · resposta sem prova da requisição.');
         return value;
       }
-      for (const [step,grade] of grades.entries()) {
+      async function scan(grade,step,model=''){
         const {limit,lineField,pagination}=schema[grade];
-        const first=[await request(grade,1,step)];
+        const first=[await request(grade,1,step,null,model)];
         const probe=pagination==='probe';
         const seen=probe?new Set([population(first[0].rows)]):null;
         const count=pagination==='single'?1:probe?maxPages:Math.max(1,Math.ceil(first[0].total/limit));
         if(count>maxPages)throw Error(grade+' · a janela ultrapassa o limite de páginas.');
         for(let page=2;page<=count;page++){
           if(probe && !first.at(-1).rows.length)break;
-          const result=await request(grade,page,step,probe?null:count);
+          const result=await request(grade,page,step,probe?null:count,model);
           if(result.total!==first[0].total)throw Error(grade+' · total mudou na paginação.');
           if(probe){
             const signature=population(result.rows);
@@ -76,14 +76,31 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
           first.push(result);
         }
         if(probe && first.at(-1).rows.length)throw Error(grade+' · sem página final vazia para comprovar completude.');
-        scans[grade]={first,limit,lineField,pagination,recheck:new Array(first.length)};
+        return {first,limit,lineField,pagination,recheck:new Array(first.length)};
+      }
+      scans.summary=await scan('summary',0);
+      const summary=scans.summary.first.flatMap(page=>page.rows);
+      if(summary.some(row=>!row||row[scans.summary.lineField]!==scope.lineId)||summary.length!==scans.summary.first[0].total)
+        throw Error('summary · escopo ou população de origem não comprovada.');
+      const models=modelScopes(summary);
+      scans.classification=await scan('classification',1);
+      for(const [offset,grade] of ['grouped','detail'].entries()){
+        const partitions=[];
+        for(const model of models)partitions.push({model,scan:await scan(grade,offset+2,model)});
+        scans[grade]={partitions};
       }
       for(const [index,grade] of grades.slice().reverse().entries()) {
-        const pages=scans[grade].recheck;
-        for(let page=pages.length;page>=1;page--) pages[page-1]=await request(grade,page,grades.length+index,pages.length);
+        const partitions=scans[grade].partitions||[{model:'',scan:scans[grade]}];
+        for(const {model,scan} of partitions.slice().reverse()){
+          const pages=scan.recheck;
+          for(let page=pages.length;page>=1;page--)pages[page-1]=await request(grade,page,grades.length+index,pages.length,model);
+        }
       }
       const evidence=qualifyProductionEvidence(scans,scope);
-      const gridPages=Object.fromEntries(grades.map(grade=>[grade,scans[grade].first.length]));
+      const gridPages=Object.fromEntries(grades.map(grade=>{
+        const source=scans[grade];
+        return [grade,source.first?.length??source.partitions.reduce((sum,{scan})=>sum+scan.first.length,0)];
+      }));
       return {scope,...evidence,gridPages};
     } finally {running=false;}
   };

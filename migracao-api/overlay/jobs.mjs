@@ -116,7 +116,11 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         }));
         return value;
       };
-      const result=await investigate(job.scope,{checkpoint:cache,signal});
+      const result=await investigate(job.scope,{checkpoint:cache,signal,progress:async({source,completed,total})=>{
+        await guard();
+        await change(id,{stage:source,message:source+' · '+completed+' de '+total+' processados.'});
+        updated();
+      }});
       if(job.scope.include_3012){
         const start=(await db.localGet('setting','config'))?.ames_start_date;
         const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date(job.created_at));
