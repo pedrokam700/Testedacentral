@@ -506,3 +506,11 @@ A Linha 3 gravou o snapshot 2 com 1758 produzidas, 41 unidades defeituosas, 41 e
 A próxima compilação elimina a consulta redundante do Resumo na homologação integral. O ensaio usa o Resumo comprovado pela própria coleta e reconhece zero registros como conclusão vazia. O fluxo com definições pendentes conserva a verificação independente anterior.
 
 A repetição isolada da Linha 1 chegou ao Agrupamento, mas a leitura atingiu seu prazo. O conector distingue o prazo HTTP já encerrado do despacho sem confirmação. A 3028 tenta novamente só no primeiro caso, uma vez, com os mesmos filtros e uma etapa visível na fila. A janela pequena tolerada entre os relógios do Edge não aumenta o tempo máximo do receptor. As validações de estabilidade e população continuam exigidas. As regressões comprovaram o reteste único, a recusa de repetir um despacho incerto e o limite do receptor. Foram aprovados 40 testes unitários.
+
+### Coleta integral comprovada nas três linhas · 07/12/2026
+
+A atualização bf9e228 foi conferida contra o registro oficial, aplicada no perfil dedicado e exibida pelo Monitoramento com o conector 0.6.11. Passaram 40 testes unitários e os ensaios Chromium de migração do conector, recuperação de sessão, botões e fila. A atualização preservou as revisões 1 e 2 da janela de 03/12 às 07:00 a 04/12 às 07:00.
+
+A ação individual Coletar período desta linha confirmou a Linha 1 e gravou o snapshot 3. Os indicadores mostraram FPY 96,13%, Check FPY 99,17%, 724 produzidas e 28 falhas. O recibo registrou 28 unidades defeituosas, 28 de Agrupamento, 28 ocorrências, 27 PCBAs distintas e 1/1/1/2 páginas nas quatro grades. O Monitoramento mostrou três revisões com período exato e nenhuma linha indisponível nesse recorte.
+
+O ensaio por SN selecionou uma ocorrência da Linha 2. Em d71d547, 3074, 3022 e o seletor da 2114 informaram timeout e o Console preservou a evidência local da falha. A mesma amostra foi enfileirada em bf9e228 para distinguir o erro de transporte da cobertura efetiva. A cobertura 2114, a rastreabilidade 3074, a autoria AT, o reuso e o Excel V0.16 permanecem verificações distintas.
