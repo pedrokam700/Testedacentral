@@ -50,11 +50,16 @@ $owner | ConvertTo-Json -Compress
 function windowsListener(stop){
   const extra=stop?{CENTRAL_API_STOP_PID:String(stop.pid),CENTRAL_API_STOP_BIRTH:stop.birth,
     CENTRAL_API_STOP_EXE:stop.executable,CENTRAL_API_STOP_COMMAND:stop.command}:{};
-  const output=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',
-    Buffer.from(listenerScript,'utf16le').toString('base64')],{
-    env:{...process.env,CENTRAL_API_STOP_PID:'',...extra},encoding:'utf8',windowsHide:true,timeout:18000
-  }).trim();
-  return JSON.parse(output);
+  try{
+    const output=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',
+      Buffer.from(listenerScript,'utf16le').toString('base64')],{
+      env:{...process.env,CENTRAL_API_STOP_PID:'',...extra},encoding:'utf8',windowsHide:true,timeout:55000
+    }).trim();
+    return JSON.parse(output);
+  }catch(error){
+    if(error.code==='ETIMEDOUT')throw Error('O Windows excedeu o prazo para verificar a identidade do serviço local.',{cause:error});
+    throw error;
+  }
 }
 
 async function verifyInstallation(listener,shown,localOwner){
