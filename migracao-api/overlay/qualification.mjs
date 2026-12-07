@@ -103,12 +103,16 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
     ? 'As configurações das duas consultas nativas estão registradas no conector. A igualdade dos registros com a mesma linha e janela ainda precisa ser verificada.'
     : 'A comparação dos registros com as grades nativas ainda está pendente.');
   async function verifyProduction(){
-    await check('summary',async()=>{
-      const received=rows(await read('production',{line:period.line,start:period.start,end:period.end}));
-      if(received.some(row=>!match(row.lineId,period.line)))throw Error('Escopo.');
-      return received.length?'verified':'empty';
-    },'O resumo não comprovou a linha solicitada. Confira se há uma única aba autenticada do MES na janela.');
-    if(cap.production)await check('production',async()=>{
+    if(!cap.production){
+      await check('summary',async()=>{
+        const received=rows(await read('production',{line:period.line,start:period.start,end:period.end}));
+        if(received.some(row=>!match(row.lineId,period.line)))throw Error('Escopo.');
+        return received.length?'verified':'empty';
+      },'O resumo não comprovou a linha solicitada. Confira se há uma única aba autenticada do MES na janela.');
+      result('production','blocked','Confira a versão da Central com as definições revisadas das quatro grades 3028.');
+      return;
+    }
+    await check('production',async()=>{
       const collect=createProductionCollector((grade,params)=>read('grid-3028',{grade,params}),cap.production);
       report.productionEvidence={line:period.line,start:period.start,end:period.end,grids:{}};
       const {grids}=await collect({...period,mode:'custom'},{signal,observe(grade,observation){
@@ -137,7 +141,9 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
       return (label?'Falha no '+label+'. ':'A leitura não comprovou todas as grades. ')+
         'Confira escopo, estabilidade e paginação antes de usar o período.';
     });
-    else result('production','blocked','Confira a versão da Central com as definições revisadas das quatro grades 3028.');
+    const summary=report.productionEvidence?.grids.summary;
+    if(summary)result('summary',summary.rows?'verified':'empty');
+    else result('summary','pending','O Resumo ainda não foi comprovado no ensaio das quatro grades.');
   }
   if(cap.repairs&&(sn||cap.repairPeriod===true))await check('repairs',async()=>{
     const scope={start_at:period.start,end_at:period.end,...(sn?{sn}:{})};
