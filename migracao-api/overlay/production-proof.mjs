@@ -46,7 +46,7 @@ function clockEvidence(row) {
     ? p.year+p.month+p.day+p.hour+p.minute+p.second : null;
 }
 
-function checkedGrid(name, source, scope, model='') {
+export function checkedGrid(name, source, scope, model='') {
   if (!source || !Array.isArray(source.first) || !source.first.length || !Array.isArray(source.recheck) ||
       source.first.length!==source.recheck.length || !Number.isSafeInteger(source.limit) || source.limit<1)
     throw Error(name+' · grade ou releitura ausente.');

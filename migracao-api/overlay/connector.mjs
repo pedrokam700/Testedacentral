@@ -13,7 +13,8 @@ export function browserQuery(operation,filters,{signal}={}) {
       if(event.source!==window || event.origin!==location.origin ||
           event.data?.channel!=='central-api-result' || event.data.id!==id)return;
       const data=event.data.result;
-      if(!data || data.error)return finish(Object.assign(Error(data?.error || 'Resposta do conector ausente.'),{code:data?.code}));
+      if(!data || data.error)return finish(Object.assign(Error(data?.error || 'Resposta do conector ausente.'),
+        {code:data?.code,observation:data?.observation}));
       finish(null,data);
     };
     const timer=setTimeout(()=>finish(Error('O conector API não respondeu a tempo. Confira a aba do A-MES.')),47000);

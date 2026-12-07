@@ -1,4 +1,4 @@
-import {qualifyProductionEvidence,modelScopes,population} from './production-proof.mjs';
+import {checkedGrid,qualifyProductionEvidence,modelScopes,population} from './production-proof.mjs';
 
 const grades=['summary','classification','grouped','detail'];
 const positiveInteger=n=>Number.isSafeInteger(n) && n>0;
@@ -22,7 +22,7 @@ export function productionScope({line,start,end,mode}) {
 // browser UI internals. The caller cannot supply URLs in a capture request.
 export function createProductionCollector(read, schema, {maxPages=250}={}) {
   let running=false;
-  return async function collect(period,{signal,progress=async()=>{},diagnose=false}={}) {
+  return async function collect(period,{signal,progress=async()=>{},observe}={}) {
     if (running) throw Error('Já existe uma coleta 3028 em andamento.');
     const scope=productionScope(period);
     for (const grade of grades) {
@@ -88,8 +88,16 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
         try{return await scan(grade,step,model);}
         catch(error){
           signal?.throwIfAborted();
-          if(!diagnose)throw error;
+          if(!observe)throw error;
           failures[grade]??=error.message;
+          const witness=error.cause?.observation;
+          if(grade==='grouped' && witness && witness.modelSelected===Boolean(model)){
+            const {rows,limit,explicitLineRows,otherLineRows,distinctDefectCodes,units}=witness;
+            if([rows,limit,explicitLineRows,otherLineRows,distinctDefectCodes].every(Number.isSafeInteger) &&
+                (units===null||Number.isSafeInteger(units)))
+              observe(grade,{rows,limit,modelSelected:Boolean(model),explicitLineRows,otherLineRows,distinctDefectCodes,units,
+                scopeConfirmed:false});
+          }
           return null;
         }
       }
@@ -102,14 +110,29 @@ export function createProductionCollector(read, schema, {maxPages=250}={}) {
         }
         scans[grade]={partitions};
       }
-      if(Object.keys(failures).length)throw Error(Object.values(failures).join(' · '),{cause:{failures}});
       for(const [index,grade] of grades.slice().reverse().entries()) {
+        if(failures[grade])continue;
         const partitions=scans[grade].partitions||[{model:'',scan:scans[grade]}];
-        for(const {model,scan} of partitions.slice().reverse()){
-          const pages=scan.recheck;
-          for(let page=pages.length;page>=1;page--)pages[page-1]=await request(grade,page,grades.length+index,pages.length,model);
+        try{
+          for(const {model,scan} of partitions.slice().reverse()){
+            const pages=scan.recheck;
+            for(let page=pages.length;page>=1;page--)pages[page-1]=await request(grade,page,grades.length+index,pages.length,model);
+          }
+          if(observe){
+            const rows=partitions.flatMap(({model,scan})=>checkedGrid(grade,scan,scope,model));
+            const codes=new Set(rows.map(row=>String(row.defectCode??'').trim()).filter(Boolean));
+            const products=new Set(rows.map(row=>String(row.productModel??row.prodModel??'').trim()).filter(Boolean));
+            observe(grade,{rows:rows.length,pages:partitions.reduce((sum,{scan})=>sum+scan.first.length,0),
+              distinctDefectCodes:codes.size,distinctModels:products.size,
+              ...(grade==='grouped'||grade==='detail'?{modelSelected:models.every(Boolean)}:{})});
+          }
+        }catch(error){
+          signal?.throwIfAborted();
+          if(!observe)throw error;
+          failures[grade]??=error.message;
         }
       }
+      if(Object.keys(failures).length)throw Error(Object.values(failures).join(' · '),{cause:{failures}});
       const evidence=qualifyProductionEvidence(scans,scope);
       const gridPages=Object.fromEntries(grades.map(grade=>{
         const source=scans[grade];

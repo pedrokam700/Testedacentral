@@ -242,12 +242,15 @@ test('3028 diagnoses both total-free grades in the selected model scope without 
   await assert.rejects(collect(period),/classific.*repetiu/);
   assert.deepEqual(order.map(([grade])=>grade),['summary','classification','classification']);
   order.length=0;
-  await assert.rejects(collect(period,{diagnose:true}),error=>{
+  const sightings={};
+  await assert.rejects(collect(period,{observe:(grade,result)=>{sightings[grade]=result;}}),error=>{
     assert.match(error.cause.failures.classification,/repetiu/);
     assert.match(error.cause.failures.grouped,/24 linhas para limite 10/);
     return true;
   });
-  assert.deepEqual(order.slice(-2),[['grouped',1,'MODEL-A,MODEL-B'],['detail',1,'MODEL-A,MODEL-B']]);
+  assert.deepEqual(order.slice(-4),[['grouped',1,'MODEL-A,MODEL-B'],['detail',1,'MODEL-A,MODEL-B'],
+    ['detail',1,'MODEL-A,MODEL-B'],['summary',1,undefined]]);
+  assert.deepEqual(sightings.detail,{rows:0,pages:1,distinctDefectCodes:0,distinctModels:0,modelSelected:true});
 });
 
 test('3028 only accepts a business-only aggregate envelope with explicit per-grade single-response approval',async()=>{
@@ -280,4 +283,23 @@ test('3028 only accepts a business-only aggregate envelope with explicit per-gra
     assert.equal((await approved(grade,params[grade])).rows.length,24);
     await assert.rejects(original(grade,params[grade]),/24 linhas para limite 10/);
   }
+});
+
+test('3028 reports grouped rows outside the page bound as counts without claiming the line is proved',async()=>{
+  const {createProductionReader}=await import('../overlay/production-http.mjs');
+  const routes=Object.fromEntries(grades.map(grade=>[grade,{approved:true,path:'/asymes/service/'+grade+'.json',
+    method:'POST',encoding:'json',root:'list',total:'total',pageParam:'page',startParam:'start',limitParam:'limit'}]));
+  routes.grouped={...routes.grouped,total:null,pagination:'probe'};
+  const read=createProductionReader(routes,{origin:'http://mes.fixture.test',fetcher:async()=>Response.json({
+    success:true,msgcode:'CMN-0000',statusvalue:'0',list:[{qty:5,defectCode:'PRIVATE',repairComment:'PRIVATE'},
+      {qty:2,defectCode:'PRIVATE',lineId},{qty:1,defectCode:'PRIVATE-2',lineIdNew:'TAN10101'}]
+  })});
+  const request={lineId,dateFrom:'20261203',dateTo:'20261204',startTimeZone:'07',endTimeZone:'07',
+    page:1,start:0,limit:2,procstep:1,orderId:'',prodModel:'',workShift:'ALL'};
+  await assert.rejects(read('grouped',request),error=>{
+    assert.deepEqual(error.observation,{rows:3,limit:2,modelSelected:false,explicitLineRows:1,
+      otherLineRows:1,distinctDefectCodes:2,units:8});
+    assert.ok(!JSON.stringify(error).includes('PRIVATE'));
+    return true;
+  });
 });

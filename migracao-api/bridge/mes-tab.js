@@ -47,7 +47,7 @@ function onMesMessage(message,sender,reply){
   }
   checkedRead().then(reply,error=>reply(error.name==='TimeoutError'?
       {error:'O A-MES não concluiu a leitura no prazo.',code:'mes-query-timeout'}:
-      {error:error.message,code:error.code}));
+      {error:error.message,code:error.code,observation:error.observation}));
   return true;
 }
 chrome.runtime.onMessage.addListener(onMesMessage);

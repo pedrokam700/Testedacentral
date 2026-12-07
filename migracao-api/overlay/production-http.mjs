@@ -77,7 +77,21 @@ export function createProductionReader(profile,{origin,fetcher=fetch}={}) {
       const detail=withoutTotal?(Object.hasOwn(data,'total')?'total inesperado':
         Array.isArray(rows)?'lista com '+rows.length+' linhas para limite '+limit:'lista '+kind(rows)):
         'lista '+kind(rows)+', total '+totalKind;
-      throw Error(grade+' · envelope inválido ('+detail+').');
+      const error=Error(grade+' · envelope inválido ('+detail+').');
+      if(grade==='grouped' && route.pagination==='probe' && page===1 && !Object.hasOwn(data,'total') &&
+          Array.isArray(rows) && rows.length>limit && rows.length<=10000 &&
+          rows.every(row=>row&&typeof row==='object'&&!Array.isArray(row))){
+        const lineFields=row=>[row.lineId,row.lineIdNew].filter(value=>typeof value==='string'&&value.trim());
+        const quantities=rows.map(row=>row.qty);
+        const units=quantities.every(value=>/^\d+$/.test(String(value))&&Number.isSafeInteger(Number(value)))
+          ? quantities.reduce((sum,value)=>sum+Number(value),0) : null;
+        error.observation={rows:rows.length,limit,modelSelected:filters.prodModel!=='',
+          explicitLineRows:rows.filter(row=>lineFields(row).includes(filters.lineId)).length,
+          otherLineRows:rows.filter(row=>lineFields(row).some(line=>/^TAN1010[123]$/.test(line)&&line!==filters.lineId)).length,
+          distinctDefectCodes:new Set(rows.map(row=>String(row.defectCode??'').trim()).filter(Boolean)).size,
+          units:Number.isSafeInteger(units)?units:null};
+      }
+      throw error;
     }
     return {request,total,rows};
   };

@@ -110,15 +110,26 @@ export async function qualifyPost({period,sn,query,runtime,firebase,storage,netw
     },'O resumo não comprovou a linha solicitada. Confira se há uma única aba autenticada do MES na janela.');
     if(cap.production)await check('production',async()=>{
       const collect=createProductionCollector((grade,params)=>read('grid-3028',{grade,params}),cap.production);
-      const {grids}=await collect({...period,mode:'custom'},{signal,diagnose:true});
+      report.productionEvidence={line:period.line,start:period.start,end:period.end,grids:{}};
+      const {grids}=await collect({...period,mode:'custom'},{signal,observe(grade,observation){
+        if(grade==='grouped'&&observation.scopeConfirmed===false)
+          (report.productionEvidence.unprovedGrouped??=[]).push(observation);
+        else report.productionEvidence.grids[grade]=observation;
+      }});
       return Object.values(grids).some(list=>list.length)?'verified':'empty';
     },error=>{
       const labels={summary:'Resumo',classification:'Classificação',grouped:'Agrupamento',detail:'Detalhamento'};
-      if(error.cause?.failures)return Object.entries(error.cause.failures).map(([grade,message])=>{
-        const detail=message.split(' · ').at(-1);
-        const known=/^(a fonte repetiu uma página sem total\.|envelope inválido \((?:lista ausente|lista com \d+ linhas para limite \d+)\)\.)$/.test(detail);
-        return labels[grade]+' · '+(known?detail:'Escopo, resposta ou paginação pendente.');
-      }).join(' · ');
+      if(error.cause?.failures){
+        const failed=Object.entries(error.cause.failures).map(([grade,message])=>{
+          const detail=message.split(' · ').at(-1);
+          const known=/^(a fonte repetiu uma página sem total\.|envelope inválido \((?:lista ausente|lista com \d+ linhas para limite \d+)\)\.)$/.test(detail);
+          return labels[grade]+' · '+(known?detail:'Escopo, resposta ou paginação pendente.');
+        });
+        const detail=report.productionEvidence.grids.detail;
+        if(detail)failed.push('Detalhamento · '+detail.rows+' registros confirmados na linha em '+detail.pages+
+          ' página(s)'+(detail.modelSelected?'.':' sem modelo selecionado.'));
+        return failed.join(' · ');
+      }
       const grade=/^(summary|classification|grouped|detail) ·/.exec(error?.message||'')?.[1];
       const label=labels[grade];
       if(grade==='summary'&&error.message.endsWith('envelope inválido (lista ausente, total zero).'))

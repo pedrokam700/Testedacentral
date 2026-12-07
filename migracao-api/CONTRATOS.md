@@ -31,6 +31,8 @@ node sign-contracts.mjs init chave-privada.json
 node sign-contracts.mjs sign chave-privada.json contrato-revisado.json contratos-assinados.json
 ```
 
+Ao atualizar um posto, passe a impressão digital já aprovada como último argumento de `sign`. O assinador confere essa identidade e verifica a assinatura com a chave pública antes de entregar o arquivo.
+
 Envie apenas `contratos-assinados.json` ao posto. O conector confere assinatura, versão, catálogo, diagnóstico da tela e campos aceitos. **Desativar contratos** revoga a aprovação local imediatamente. A reinstalação exige uma revisão maior assinada pela mesma chave. Para trocar a chave por decisão da equipe, remova e instale novamente a extensão no perfil dedicado e confirme a nova impressão digital.
 
 ## Revisão com as capturas HTTP
