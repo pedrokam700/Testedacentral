@@ -368,8 +368,12 @@ try {
           {...own,snBatchId:'LAB-OLD',createTime:'20231231090000',bindStatus:'N'}]:
           [current,prior,{...prior,matId:'DIFFERENT-PART',autCmf2:'NO-MATCH'}]};
       }
-      if(op==='repairs')return {rows:[{lotId:filters.sn,defectEntryTime:'2024-01-01T10:00:00-03:00',
-        lineId:'TAN10103',defectCode:'F-REPAIR',repairUser:'USER-TRACE',repairComment:'Comentário sintético',repairTime:'2024-01-01T11:00:00-03:00'}]};
+      if(op==='repairs'){
+        const defectAt='2024-01-01T10:00';
+        const inWindow=filters.start_at.slice(0,16)<=defectAt&&filters.end_at.slice(0,16)>=defectAt;
+        return {rows:inWindow?[{lotId:filters.sn,defectEntryTime:defectAt+':00-03:00',lineId:'TAN10103',
+          defectCode:'F-REPAIR',repairUser:'USER-TRACE',repairComment:'Comentário sintético',repairTime:'2024-01-01T11:00:00-03:00'}]:[]};
+      }
       if(op==='shifts')return {rows:[{key1:'SHIFT'}]};
       if(op==='debug')return {rows:[{lotId:filters.sn,defectHistSeq:8,defectCode:'F-OLD'}]};
       if(op==='process')return {rows:[filters.sn==='TRACE-OLD-BOARD'
