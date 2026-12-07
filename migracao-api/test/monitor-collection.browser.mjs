@@ -56,13 +56,13 @@ try{
         await new Promise(resolve=>{fixture.releaseGrid=resolve;});
       }
       if(fixture.failGrid)return reply({error:'Sessão do A-MES expirou.'});
-      const product=params.page;
+      const product=params.prodModel?Number(params.prodModel.split('-').at(-1)):params.page;
       const date=params.dateFrom.replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3');
       const row={lineId:params.lineId,lotId:'FIXTURE-'+product,productModel:'MODEL-'+product,defectCode:'F-1',
         defectTime:date+'T'+params.startTimeZone+':00:30-03:00',timeZone:Number(params.startTimeZone)};
       const evidence={summary:{...row,qty:10,fpy:'90%',totalDefectQty:1},classification:{...row,qty:10},
         grouped:{...row,qty:1},detail:row};
-      reply({total:2,rows:[evidence[grade]],request:params});
+      reply({total:params.prodModel?1:2,rows:[evidence[grade]],request:params});
     });
     fixture.readSaved=async(line)=>{
       const db=await openStorage(user);
