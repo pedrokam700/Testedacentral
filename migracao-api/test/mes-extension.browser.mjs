@@ -67,7 +67,7 @@ try{
   await central.goto(origin+'/Central-de-Controle-/');
   const mes=await context.newPage();
   await mes.goto(origin+'/asymes/home');
-  const send=()=>central.evaluate(()=>new Promise((resolve,reject)=>{
+  const send=(operation='materials')=>central.evaluate(operation=>new Promise((resolve,reject)=>{
     const id=crypto.randomUUID();
     const timer=setTimeout(()=>{removeEventListener('message',receive);reject(Error('Sem resposta do conector de laboratório.'));},20000);
     function receive(event){
@@ -77,8 +77,11 @@ try{
       resolve(event.data.result);
     }
     addEventListener('message',receive);
-    postMessage({channel:'central-api-read',id,operation:'materials',filters:{sn:'LAB-SN'}},location.origin);
-  }));
+    postMessage({channel:'central-api-read',id,operation,filters:operation==='materials'?{sn:'LAB-SN'}:{}},location.origin);
+  }),operation);
+  const capabilities=await send('capabilities');
+  assert.equal(capabilities.contractRevision,2);
+  assert.equal(capabilities.repairs,true);
   assert.deepEqual(await send(),{rows:[{sn:'LAB-SN'}]});
   assert.deepEqual(await worker.evaluate(async()=>{
     const {contractApproval,protocolState}=await chrome.storage.local.get(['contractApproval','protocolState']);
