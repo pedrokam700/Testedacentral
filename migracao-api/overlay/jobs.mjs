@@ -56,7 +56,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
     await configuredProduction(session.signal);
     return {lines,start:period.start,end:period.end,mode:body.preset};
   }
-  async function historicalRepairs(job,line,defects,links,{checkpoint,signal}){
+  async function historicalRepairs(job,line,defects,links,{checkpoint,guard,signal}){
     const current=[...new Set(defects.map(row=>row.pcba_sn))].filter(exactSn);
     const keys=new Set(defects.map(row=>row.defect_key));
     const bound=links.filter(row=>keys.has(row.current_defect_key));
@@ -239,7 +239,7 @@ export function createJobEngine(db,query,{locks=navigator.locks,clock=()=>new Da
         if(job.scope.repair_period){
           if(job.scope.trace_mode==='history_only' && !base.source_coverage?.['3074']&&!base.source_coverage?.['2114'])
             throw Error('Execute a coleta de Reuso para selecionar o histórico 3012 nesta revisão.');
-          report['3012']=await historicalRepairs(job,line,defects,saved.datasets.material_reuse,{checkpoint,signal});
+          report['3012']=await historicalRepairs(job,line,defects,saved.datasets.material_reuse,{checkpoint,guard,signal});
           stages['3012']='partial';
         }
         snapshots[line]=saved.snapshot_id;
