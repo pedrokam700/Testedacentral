@@ -35,6 +35,12 @@ Ao atualizar um posto, passe a impressão digital já aprovada como último argu
 
 Envie apenas `contratos-assinados.json` ao posto. O conector confere assinatura, versão, catálogo, diagnóstico da tela e campos aceitos. **Desativar contratos** revoga a aprovação local imediatamente. A reinstalação exige uma revisão maior assinada pela mesma chave. Para trocar a chave por decisão da equipe, remova e instale novamente a extensão no perfil dedicado e confirme a nova impressão digital.
 
+### Entrega junto da atualização Windows
+
+A equipe pode passar um JSON privado como terceiro argumento do empacotador, depois do runtime e do caminho do ZIP. O JSON contém `bundle`, com o contrato assinado, e opcionalmente `native3028` e `native3012`, com os recibos sanitizados. Use apenas no ZIP privado. O HTTP local não serve a pasta da extensão.
+
+No perfil já aprovado, o conector verifica a assinatura com a chave existente, confere o catálogo e os recibos e só aplica uma revisão crescente. A entrega automática conserva as rotas, filtros, limites e consultas já autorizados. Pode atualizar o modo de paginação e o envelope aprovados em cada grade. Uma rejeição mantém o contrato anterior ativo. A entrega comum respeita a desativação local e não estabelece uma chave nova. A primeira aprovação continua sob responsabilidade administrativa. [Custódia e recuperação](ADR-002.md)
+
 ## Revisão com as capturas HTTP
 
 A equipe lê os metadados privados de todas as páginas e ignora status 0 como prova de formato ou completude. Cruzar o método, Content-Type, tipos do corpo e o envelope com os recibos nativos. O leitor JSON 3028 gera `_dc` na URL. Os campos opcionais de ocorrência e reparo continuam opcionais na importação. Os limites da produção, das falhas, das PCBAs e do detalhamento permanecem independentes.

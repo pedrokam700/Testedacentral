@@ -31,10 +31,10 @@ async function refresh(){
   byId('api-state').textContent=state.catalog&&state.permission?[
     state.production?'3028 integral':'3028 resumo','3074','3022','2114',...(state.repairs?['3012']:[])
   ].join(' · '):'Aguardando configuração';
-  byId('connection').textContent=!state.catalog?'Configure o catálogo privado deste posto.':
+  byId('connection').textContent=state.releaseNote||(!state.catalog?'Configure o catálogo privado deste posto.':
     !state.permission?'Autorize o endereço já configurado.':
     state.session==='verified'?'Conexão MES verificada.':
-    state.session==='open'?'Catálogo e permissão disponíveis.':sessionLabels[state.session]+'.';
+    state.session==='open'?'Catálogo e permissão disponíveis.':sessionLabels[state.session]+'.');
   byId('catalog-options').open=!state.catalog||!state.permission;
   byId('contract-options').open=state.catalog&&state.permission&&state.contract!=='active';
   byId('fingerprint-label').hidden=state.hasTrustedKey===true;

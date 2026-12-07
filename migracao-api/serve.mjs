@@ -99,6 +99,12 @@ const server=createServer(async (request, response) => {
     const settings=await readFile(settingsFile,'utf8').then(JSON.parse).catch(()=>null);
     return json(response,200,settings);
   }
+  // The registered extension files and private release metadata are never
+  // web assets. Keep the Windows path resolver behind this URL allowlist.
+  const publicFile=['/','/index.html','/api-build.json'].includes(pathname);
+  const publicDirectory=pathname.startsWith(appPath)||pathname.startsWith('/configurar/');
+  if(!(publicFile||publicDirectory)||pathname.split('/').some(part=>part&&(!/^[\w.-]+$/.test(part)||part.endsWith('.'))))
+    return response.writeHead(404).end();
   const filename = resolve(root, '.' + (pathname.endsWith('/') ? pathname + 'index.html' : pathname));
   const type = types[extname(filename)];
   if (!filename.startsWith(root + sep) || !type) {

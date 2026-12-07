@@ -1,12 +1,28 @@
 import {inspect3028} from './inspect-3028.mjs';
 import {operations,gridNames} from './allowed.mjs';
-import {verifyContracts} from './contracts.mjs';
+import {stageReleaseContract,verifyContracts} from './contracts.mjs';
 import {nativeTraffic} from './native-traffic.mjs';
 import {hostPattern,inspectMesSession,mesTabs,sendMesQuery,withMesTab} from './mes-session.mjs';
 
 const central='http://127.0.0.1:8876/Central-de-Controle-/';
 const settings=chrome.runtime.getURL('config.html');
 let busy=false;
+let pendingRelease;
+function applyReleaseContract(){
+  return pendingRelease??=(async()=>{
+    const response=await fetch(chrome.runtime.getURL('contract-update.json'),{cache:'no-store'}).catch(()=>null);
+    if(!response?.ok)return null;
+    try{
+      const raw=await response.text();
+      if(raw.length>72000)throw Error('Contrato grande demais.');
+      const keys=['profile','contractApproval','native3028','native3012'];
+      const current=await chrome.storage.local.get(keys);
+      const patch=await stageReleaseContract(JSON.parse(raw),current);
+      if(patch)await chrome.storage.local.set(patch);
+      return null;
+    }catch{return 'A atualização do contrato não foi aplicada. O contrato anterior foi preservado.';}
+  })();
+}
 
 async function withBrowserMesTab(profile,windowId,background,run) {
   if (!profile) throw Error('Configure o catálogo privado no conector API.');
@@ -17,6 +33,7 @@ async function withBrowserMesTab(profile,windowId,background,run) {
 const hasPermission=profile=>chrome.permissions.contains({origins:[hostPattern(profile)]});
 
 async function connectorState(windowId){
+  const releaseNote=await applyReleaseContract();
   const {profile,contractApproval,native3028,native3012}=await chrome.storage.local.get(
     ['profile','contractApproval','native3028','native3012']);
   if(!profile)return {catalog:false,permission:false,contract:'pending',session:'unconfigured'};
@@ -26,7 +43,7 @@ async function connectorState(windowId){
   const session=permission?await inspectMesSession(chrome,profile,windowId):'permission';
   return {catalog:true,permission,session,production:!!approval?.production,repairs:!!approval?.repairs,
     contract:approval?'active':contractApproval?.bundle?'invalid':contractApproval?.trusted?'disabled':'pending',
-    revision:approval?.revision??null,hasTrustedKey:!!contractApproval?.trusted};
+    revision:approval?.revision??null,hasTrustedKey:!!contractApproval?.trusted,releaseNote};
 }
 
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
@@ -59,6 +76,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if (!passive&&busy)throw Object.assign(Error('O conector está ocupado com outra leitura ou diagnóstico do A-MES.'),{code:'mes-busy'});
     if(!passive)busy=true;
     try {
+      await applyReleaseContract();
       const {profile,contractApproval,native3028,native3012}=await chrome.storage.local.get(['profile','contractApproval','native3028','native3012']);
       if(manage){
         if(message.type==='disable-contracts'){

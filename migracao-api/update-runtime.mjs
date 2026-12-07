@@ -88,7 +88,7 @@ async function prepareConnector(extension,fallback,incoming){
     console.log('Conector ainda não registrado no perfil dedicado. Abra o guia de instalação da Central API.');
     return;
   }
-  await refreshExtension(directory,incoming);
+  const changed=await refreshExtension(directory,incoming);
   const file=join(windowsDirectory,'extension-directory.json');
   const pending=file+'.'+randomUUID()+'.tmp';
   await mkdir(windowsDirectory,{recursive:true});
@@ -97,7 +97,7 @@ async function prepareConnector(extension,fallback,incoming){
     await rename(pending,file);
   }finally{await rm(pending,{force:true});}
   console.log(extension?'Pasta e ID registrados no Edge foram preservados.':'Arquivos do conector atualizados. O Edge ainda precisa confirmar a identidade.');
-  console.log('Se a Central solicitar, use Recarregar na extensão em edge://extensions e atualize as abas do MES e da Central.');
+  if(changed)console.log('Se a Central solicitar, use Recarregar na extensão em edge://extensions e atualize as abas do MES e da Central.');
 }
 async function update(){
   if(!windowsDirectory)throw Error('Execute a atualização no Windows do posto.');

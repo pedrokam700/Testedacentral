@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {catalogDigest,encode,fingerprint} from '../bridge/contracts.mjs';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 let queries=0;
@@ -34,10 +35,26 @@ try{
     const source=await readFile(file,'utf8');
     await writeFile(file,source.replaceAll('http://127.0.0.1:8876',origin));
   }
+  const keys=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+  const key=encode(new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey)));
+  const trusted=await fingerprint(key);
+  const repairs={method:'POST',encoding:'json',root:'list',total:'total',pageParam:'page',startParam:'start',limitParam:'limit',
+    limit:10,fields:{sn:'lotId',start_at:'from',end_at:'to'}};
+  const repairReceipt={schema:'central-api-3012-grid-config-v1',grids:{repairs:{...repairs,pageSize:10,
+    paramsAsJson:true,path:'/asymes/service/test.json'}}};
+  async function signed(revision){
+    const data=new TextEncoder().encode(JSON.stringify({format:'central-api-contracts-v1',catalogDigest,revision,repairs}));
+    const signature=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,data));
+    return {key,data:encode(data),signature:encode(signature)};
+  }
+  await writeFile(join(extension,'contract-update.json'),JSON.stringify({bundle:await signed(2)}));
   context=await chromium.launchPersistentContext(join(scratch,'profile'),{channel:'chromium',headless:true,
     args:['--disable-extensions-except='+extension,'--load-extension='+extension]});
   const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
-  await worker.evaluate(site=>chrome.storage.local.set({profile:{origin:site,paths:{materials:'/service/test.json'}}}),origin);
+  await worker.evaluate(state=>chrome.storage.local.set(state),{
+    profile:{origin,catalogDigest,paths:{materials:'/service/test.json',repairs:'/service/test.json'}},
+    native3012:repairReceipt,contractApproval:{bundle:await signed(1),trusted,revision:1}
+  });
   const central=context.pages()[0]||await context.newPage();
   await central.goto(origin+'/Central-de-Controle-/');
   const mes=await context.newPage();
@@ -55,6 +72,10 @@ try{
     postMessage({channel:'central-api-read',id,operation:'materials',filters:{sn:'LAB-SN'}},location.origin);
   }));
   assert.deepEqual(await send(),{rows:[{sn:'LAB-SN'}]});
+  assert.equal(await worker.evaluate(async()=>{
+    const {contractApproval}=await chrome.storage.local.get('contractApproval');
+    return contractApproval.revision;
+  }),2);
 
   await mes.reload();
   assert.deepEqual(await send(),{rows:[{sn:'LAB-SN'}]});
@@ -63,7 +84,7 @@ try{
   await mes.goto(origin+'/asymes/login');
   assert.equal((await send()).code,'mes-login');
   assert.equal(queries,2);
-  console.log('Manifest V3: receptor recuperado após navegação e login expirado recusado.');
+  console.log('Manifest V3: contrato assinado atualizado no perfil, receptor recuperado e login expirado recusado.');
 }finally{
   await context?.close();
   await new Promise(resolve=>server.close(resolve));

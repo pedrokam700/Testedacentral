@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
 import {parseFirebaseSetup,pilotRules} from '../firebase-setup.mjs';
-import {catalogDigest,encode,fingerprint,verifyContracts} from '../bridge/contracts.mjs';
+import {catalogDigest,encode,fingerprint,stageReleaseContract,verifyContracts} from '../bridge/contracts.mjs';
 
 const config={apiKey:'AIza'+'test_key__'.repeat(4),projectId:'example-api-testing',
   authDomain:'example-api-testing.firebaseapp.com',appId:'1:1234567890:web:0123456789abcdef',
@@ -66,4 +66,18 @@ test('only a signed catalog-bound profile that matches the native proxies is ena
   await assert.rejects(verifyContracts(await signed({...reviewed,review:'native-http-v1'}),options),/incompatível/);
   const probe={...reviewed,production:{...production,classification:{...emptyClassification,pagination:'probe'}}};
   await assert.rejects(verifyContracts(await signed(probe),options),/incompatível/);
+
+  const existing={profile,native3028:native,native3012:repairReceipt,contractApproval:{bundle:revised,revision:7,trusted}};
+  const newer=await signed({...reviewed,revision:8});
+  const accepted=await stageReleaseContract({bundle:newer},existing);
+  assert.equal(accepted.contractApproval.revision,8);
+  assert.equal(await stageReleaseContract({bundle:newer},{...existing,...accepted}),null);
+  assert.equal(await stageReleaseContract({bundle:revised},{...existing,...accepted}),null);
+  assert.equal(await stageReleaseContract({bundle:newer},{...existing,contractApproval:{trusted,bundle:null}}),null);
+  await assert.rejects(stageReleaseContract({bundle:{...newer,signature:revised.signature}},existing),/adulterado|alterado|inválida/);
+  const missingSource=await signed({...reviewed,revision:8,repairs:undefined});
+  await assert.rejects(stageReleaseContract({bundle:missingSource},existing),/altera consultas/);
+  const newKey=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+  const otherPublic=encode(new Uint8Array(await crypto.subtle.exportKey('raw',newKey.publicKey)));
+  await assert.rejects(stageReleaseContract({bundle:{...newer,key:otherPublic}},existing),/chave diferente/);
 });
