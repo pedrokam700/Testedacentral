@@ -183,6 +183,11 @@ export async function openStorage(uid, {database = indexedDB, randomId = () => c
       return rows.map(row => row.payload).sort((a,b) => Number(b.snapshot_id)-Number(a.snapshot_id) ||
         b.snapshot_revision-a.snapshot_revision);
     },
+    async getRevision(line,snapshot,revision) {
+      requireLine(line);
+      const entry=await transact('revisions','readonly',s=>result(s.get([uid,line,String(snapshot),revision])));
+      return entry?.payload??null;
+    },
     async saveProduction(capture,period,{now=()=>new Date(),jobId}={}) {
       const line=requireLine(period.line);
       const scope=[uid,line,period.start,period.end,period.mode];

@@ -248,9 +248,21 @@ export async function readLocal(db,path,args){
     })};
   }
   if(!['/base','/base/catalog','/cora/search','/trends','/export/excel/download'].includes(path))return undefined;
-  const versions=line&&LINE_IDS.includes(line)?await db.list(line):await allVersions(db);
-  const snapshots=latestBySnapshot(versions);
   const id=args.get('snapshot_id');
+  const revision=args.get('snapshot_revision');
+  const source=args.get('source_id');
+  const exactExport=path==='/export/excel/download'&&(args.has('snapshot_revision')||args.has('source_id'));
+  let versions;
+  if(exactExport){
+    if(!LINE_IDS.includes(line)||!id||!source||!Number.isSafeInteger(Number(revision))||
+        !/^[1-9]\d*$/.test(revision||''))
+      return Response.json({error:'Identifique a revisão local que deve ser exportada.'},{status:400});
+    const exact=await db.getRevision(line,id,Number(revision));
+    if(!exact || exact.source_id!==source)
+      return Response.json({error:'A revisão selecionada não está disponível na base deste posto.'},{status:404});
+    versions=[exact];
+  }else versions=line&&LINE_IDS.includes(line)?await db.list(line):await allVersions(db);
+  const snapshots=latestBySnapshot(versions);
   const selected=id ? snapshots.filter(p=>String(p.snapshot_id)===id) :
     LINE_IDS.flatMap(key=>snapshots.find(p=>p.line_id===key)||[]);
   if(path==='/trends')return {rows:snapshots.slice(0,limit(args.get('limit'),80)).map(p=>({
@@ -276,14 +288,14 @@ export async function readLocal(db,path,args){
   const xlsx=globalThis.XLSX;
   if(!xlsx)throw Error('Exportador Excel não carregado.');
   const workbook=xlsx.utils.book_new();
-  const storedRepairs=await db.localList('repairs');
+  const storedRepairs=exactExport?[]:await db.localList('repairs');
   const matchingRepairs=new Map();
   for(const p of selected){
     const period=p.summary.period;
     const scope=new URLSearchParams({line:p.line_id,start_at:period.start_at,end_at:period.end_at});
     for(const row of repairRows(storedRepairs,[p],scope))matchingRepairs.set(row.row_key,row);
   }
-  const cachedProcess=await db.localList('linked-process');
+  const cachedProcess=exactExport?[]:await db.localList('linked-process');
   const selectedLinks=cachedProcess.flatMap(item=>item.rows).filter(row=>row.observations?.some(([line,id,revision])=>
     selected.some(p=>p.line_id===line&&String(p.snapshot_id)===String(id)&&p.snapshot_revision>=revision)));
   const process=Map.groupBy([...selected.flatMap(row=>row.datasets.process_timeline),...selectedLinks],

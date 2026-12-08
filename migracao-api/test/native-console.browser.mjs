@@ -117,6 +117,19 @@ try {
       const untouched=await database.list(period.line);
       const history=await window.caseData.history.list(period.line);
       const opened=await window.caseData.history.open(history.find(item=>item.snapshot_revision===1));
+      const {readLocal}=await import('./ames/api-migration/local-reads.mjs');
+      const selection=new URLSearchParams({line:period.line,snapshot_id:opened.snapshot_id,
+        snapshot_revision:opened.snapshot_revision,source_id:opened.source_id});
+      const exported=await readLocal(database,'/export/excel/download',selection);
+      const workbook=globalThis.XLSX.read(await exported.arrayBuffer());
+      const original=globalThis.XLSX.utils.sheet_to_json(workbook.Sheets.defects).map(item=>item.repair_comment).sort();
+      if(JSON.stringify(original)!==JSON.stringify(['outra evidência','primeira evidência']))
+        throw Error('A exportação não preservou os dados da revisão inicial.');
+      if(globalThis.XLSX.utils.sheet_to_json(workbook.Sheets['Revisões'])[0].revisao!==1)
+        throw Error('A exportação abriu uma revisão diferente.');
+      selection.set('source_id','fixture-wrong-station');
+      if((await readLocal(database,'/export/excel/download',selection)).status!==404)
+        throw Error('A exportação aceitou uma origem diferente.');
       return {identityIndependent:one.payload.source_id.startsWith('api-'),sameContent:repeat.created===false,
         survivingIdentity:same(one.payload,amended.payload),removed:removed.payload.datasets.defects.length,
         reappeared:same(amended.payload,reappeared.payload),oldSame:same(one.payload,opened),

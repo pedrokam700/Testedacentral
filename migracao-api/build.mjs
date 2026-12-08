@@ -209,8 +209,18 @@ try {
     "const agentBase=location.origin+'/ames-api';");
   await replace('ames/agent-client.mjs', /const canOpenOfficial=.*;\n  const canPairFromOfficial=.*;/,
     'const canOpenOfficial=()=>false;\n  const canPairFromOfficial=()=>false;');
+  await replace('ames/agent-client.mjs', /excel:\(\)=>action\(async\(\)=>\{check\(\);const blob=await request\('\/export\/excel\/download\?team=1',undefined,true\)/,
+    "excel:(scope)=>action(async()=>{check();const query=scope?new URLSearchParams(scope):'team=1';const blob=await request('/export/excel/download?'+query,undefined,true)");
+  await replace('ames/console-reading-period.mjs', /^import /,
+    "import {mountHistoricalExcel} from './api-migration/historical-excel.mjs';\nimport ");
+  await replace('ames/console-reading-period.mjs', /if\(kind==='base'&&client\)\{/,
+    "if(kind==='base'&&client){\n      if(read.source==='local')mountHistoricalExcel(root.querySelector('[data-stored-captures]'),client,p);");
+  await replace('ames/console-reading-period.mjs', /const completeness=fiveSourceEvidence\(p\);/,
+    "const completeness=fiveSourceEvidence(p).map(s=>s.view==='3028'&&s.sourceComplete&&s.transportComplete&&s.scope==='native_line_period_grids'\n      ? {...s,status:'complete',count:p.source_coverage[3028].stored_rows} : s);");
+  await replace('ames/console-reading-period.mjs', /s\.status==='unknown'\?t\('não comprovado'/,
+    "s.status==='complete'?t('integral comprovada','verified complete'):s.status==='unknown'?t('não comprovado'");
   // Keep the existing offline shell and notifications on the separate origin.
-  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','qualification','network-state','network-view','storage','production-proof','process-context','production-capture','project-production','production-http','connector','jobs','monitor-collection','sn-investigation','mounting-3074','sn-evidence','local-reads','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
+  const workerFiles = ['agent-fetch','edition','experimental-firebase','integration','proof','qualification','network-state','network-view','storage','production-proof','process-context','production-capture','project-production','production-http','connector','jobs','monitor-collection','sn-investigation','mounting-3074','sn-evidence','local-reads','historical-excel','backup','backup-controls','local-client','trace','repairs','background','collaborators','offline-write'];
   const cacheVersion = createHash('sha256').update(baseline.sha).update(await readFile(new URL(import.meta.url)));
   for (const file of workerFiles) cacheVersion.update(await readFile(join(here,'overlay',file+'.mjs')));
   await replace('sw.js', /^const CACHE_REVISION=[^;]+;/m,
