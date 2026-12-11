@@ -1,0 +1,9 @@
+{
+  "firebase": {
+    "apiKey": "chave-web-do-projeto-experimental",
+    "authDomain": "seu-projeto-de-teste.firebaseapp.com",
+    "projectId": "seu-projeto-de-teste",
+    "appId": "app-id-web-experimental"
+  },
+  "adminEmail": "admin-de-teste@example.invalid"
+}

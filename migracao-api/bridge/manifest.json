@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "116",
+  "name": "Central de Trabalho · Conector API experimental",
+  "version": "0.6.11",
+  "action": {"default_popup":"config.html"},
+  "background": {"service_worker":"worker.mjs","type":"module"},
+  "permissions": ["storage","scripting"],
+  "optional_host_permissions": ["http://*/*","https://*/*"],
+  "content_scripts": [{"matches":["http://127.0.0.1/Central-de-Controle-/*"],
+    "js":["central-tab.js"],"run_at":"document_start"}]
+}
